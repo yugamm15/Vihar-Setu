@@ -10,17 +10,21 @@ import {
   Platform,
   PermissionsAndroid,
   Alert,
+  StatusBar,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ViharMap } from '../../../shared/components/ViharMap';
 import Geolocation from 'react-native-geolocation-service';
 import { colors } from '../../../core/theme/colors';
 import { typography } from '../../../core/theme/typography';
 import { borderRadius, spacing, shadows } from '../../../core/theme/spacing';
+import { ArrowLeftIcon } from '../../../shared/components/CustomSvgIcons';
 import { t } from '../../../core/localization/i18n';
 import { olaMapsService } from '../services/olaMapsService';
 import { AiOrchestrator } from '../../ai/AiOrchestrator';
 import { BriefingCard } from '../components/BriefingCard';
 import { JAIN_UPASHRAYS } from '../../../core/constants/jainUpashrays';
+import { batteryService } from '../../../core/services/batteryService';
 
 // Default map center (Surat central)
 const DEFAULT_CENTER = {
@@ -32,6 +36,8 @@ const DEFAULT_CENTER = {
 
 export const ChooseRouteScreen = ({ navigation }) => {
   const mapRef = useRef(null);
+  const insets = useSafeAreaInsets();
+  const [bottomSheetHeight, setBottomSheetHeight] = useState(0);
 
   // GPS State
   const [currentPosition, setCurrentPosition] = useState(null);
@@ -263,7 +269,7 @@ export const ChooseRouteScreen = ({ navigation }) => {
           },
           weatherData: weather,
           safetyContext: {
-            batteryPercentage: 95,
+            batteryPercentage: batteryService.getSnapshot().level,
             networkStatus: 'ONLINE',
             gpsAccuracyMeters: currentPosition?.accuracy || 5,
           },
@@ -324,9 +330,32 @@ export const ChooseRouteScreen = ({ navigation }) => {
   };
 
   const currentRoute = routes[selectedRouteIndex] || null;
+  const topOffset = Math.max(insets.top, 28) + 8;
+  const bottomOffset = Math.max(insets.bottom, 16);
+
+  const handleSwapEndpoints = () => {
+    if (!origin || !destination) return;
+    const prevOrigin = origin;
+    setOrigin(destination);
+    setDestination(prevOrigin);
+  };
+
+  const defaultUpashrayResults = !searchQuery.trim()
+    ? JAIN_UPASHRAYS.slice(0, 6).map((u) => ({
+        id: `preset_${u.id}`,
+        name: u.name,
+        description: `${u.area}, ${u.city}`,
+        latitude: u.lat,
+        longitude: u.lng,
+        isUpashray: true,
+      }))
+    : [];
+  const visibleResults = searchQuery.trim() ? searchResults : defaultUpashrayResults;
 
   return (
     <View style={styles.container}>
+      <StatusBar barStyle="dark-content" translucent backgroundColor="transparent" />
+
       {/* Full-Screen Interactive Map (MapLibre; Ola Maps data for search & routes) */}
       <ViharMap
         style={[StyleSheet.absoluteFillObject, { borderRadius: 0 }]}
@@ -350,7 +379,7 @@ export const ChooseRouteScreen = ({ navigation }) => {
       )}
 
       {/* Top Floating Controls */}
-      <View style={styles.topContainer}>
+      <View style={[styles.topContainer, { top: topOffset }]}>
         {isRouting && (
           <View style={[styles.locatingBanner, shadows.subtle]}>
             <ActivityIndicator size="small" color={colors.saffron} />
@@ -369,41 +398,73 @@ export const ChooseRouteScreen = ({ navigation }) => {
         {/* Origin & Destination Card */}
         {!isPinDropMode && (
           <View style={[styles.routeCard, shadows.elevated]}>
-            {/* Origin Row */}
+            {/* Back Button */}
             <TouchableOpacity
-              style={styles.locationRow}
-              onPress={() => {
-                setActivePicker('origin');
-                setSearchQuery('');
-              }}
+              style={styles.cardBackBtn}
+              onPress={() => navigation.goBack()}
+              activeOpacity={0.7}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             >
+              <ArrowLeftIcon size={20} color={colors.deepMaroon} />
+            </TouchableOpacity>
+
+            {/* Timeline Dots + Connector */}
+            <View style={styles.connectorCol}>
               <View style={[styles.dot, { backgroundColor: colors.statusSafe }]} />
-              <View style={styles.locationTextCol}>
+              <View style={styles.connectorLine} />
+              <View style={[styles.dot, { backgroundColor: colors.deepMaroon }]} />
+            </View>
+
+            {/* Inputs Column */}
+            <View style={styles.inputsCol}>
+              <TouchableOpacity
+                style={styles.locationRow}
+                activeOpacity={0.7}
+                onPress={() => {
+                  setActivePicker('origin');
+                  setSearchQuery('');
+                }}
+              >
                 <Text style={styles.locationLabel}>START POINT</Text>
-                <Text style={styles.locationValue} numberOfLines={1}>
+                <Text
+                  style={[styles.locationValue, !origin && styles.locationPlaceholder]}
+                  numberOfLines={1}
+                >
                   {origin ? origin.name : 'Select starting upashray or place...'}
                 </Text>
-              </View>
-            </TouchableOpacity>
+              </TouchableOpacity>
 
-            <View style={styles.divider} />
+              <View style={styles.divider} />
 
-            {/* Destination Row */}
-            <TouchableOpacity
-              style={styles.locationRow}
-              onPress={() => {
-                setActivePicker('destination');
-                setSearchQuery('');
-              }}
-            >
-              <View style={[styles.dot, { backgroundColor: colors.deepMaroon }]} />
-              <View style={styles.locationTextCol}>
+              <TouchableOpacity
+                style={styles.locationRow}
+                activeOpacity={0.7}
+                onPress={() => {
+                  setActivePicker('destination');
+                  setSearchQuery('');
+                }}
+              >
                 <Text style={styles.locationLabel}>DESTINATION</Text>
-                <Text style={styles.locationValue} numberOfLines={1}>
-                  {destination ? destination.name : 'Choose destination upashray...'}
+                <Text
+                  style={[styles.locationValue, !destination && styles.locationPlaceholder]}
+                  numberOfLines={1}
+                >
+                  {destination ? destination.name : 'Tap to choose destination upashray...'}
                 </Text>
-              </View>
-            </TouchableOpacity>
+              </TouchableOpacity>
+            </View>
+
+            {/* Swap Origin/Destination Button */}
+            {origin && destination ? (
+              <TouchableOpacity
+                style={styles.swapBtn}
+                onPress={handleSwapEndpoints}
+                activeOpacity={0.7}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <Text style={styles.swapIcon}>⇅</Text>
+              </TouchableOpacity>
+            ) : null}
           </View>
         )}
 
@@ -430,17 +491,44 @@ export const ChooseRouteScreen = ({ navigation }) => {
       </View>
 
       {/* Floating My-Location Button */}
-      <TouchableOpacity
-        style={[styles.myLocationBtn, shadows.card]}
-        onPress={getFreshLocation}
-        activeOpacity={0.8}
-      >
-        <Text style={styles.myLocationIcon}>🎯</Text>
-      </TouchableOpacity>
+      {!activePicker && (
+        <TouchableOpacity
+          style={[
+            styles.myLocationBtn,
+            shadows.card,
+            {
+              bottom:
+                !isPinDropMode && currentRoute
+                  ? Math.max(bottomSheetHeight, 260) + 14
+                  : bottomOffset + 74,
+            },
+          ]}
+          onPress={getFreshLocation}
+          activeOpacity={0.8}
+        >
+          <Text style={styles.myLocationIcon}>🎯</Text>
+        </TouchableOpacity>
+      )}
+
+      {/* Helpful Prompt Pill when Destination not yet picked */}
+      {!activePicker && !isPinDropMode && !currentRoute && !isRouting && (
+        <TouchableOpacity
+          style={[styles.promptPill, shadows.elevated, { bottom: bottomOffset + 12 }]}
+          activeOpacity={0.85}
+          onPress={() => {
+            setActivePicker('destination');
+            setSearchQuery('');
+          }}
+        >
+          <Text style={styles.promptPillText}>
+            🏛️ Tap Destination above to choose Upashray or drop a pin
+          </Text>
+        </TouchableOpacity>
+      )}
 
       {/* Place Search Modal / Sheet */}
       {activePicker && (
-        <View style={styles.searchSheet}>
+        <View style={[styles.searchSheet, { paddingTop: topOffset, paddingBottom: bottomOffset }]}>
           <View style={styles.searchHeader}>
             <TextInput
               style={styles.searchInput}
@@ -476,10 +564,14 @@ export const ChooseRouteScreen = ({ navigation }) => {
             <Text style={styles.shortcutText}>Drop a pin on map</Text>
           </TouchableOpacity>
 
+          {!searchQuery.trim() && (
+            <Text style={styles.sectionHint}>POPULAR JAIN UPASHRAYS</Text>
+          )}
+
           {/* Results List */}
-          <ScrollView style={styles.resultsList}>
+          <ScrollView style={styles.resultsList} keyboardShouldPersistTaps="handled">
             {isSearching && <ActivityIndicator color={colors.saffron} style={{ margin: 16 }} />}
-            {searchResults.map((item) => (
+            {visibleResults.map((item) => (
               <TouchableOpacity
                 key={item.id}
                 style={styles.resultItem}
@@ -500,13 +592,22 @@ export const ChooseRouteScreen = ({ navigation }) => {
 
       {/* Bottom Route Preview Sheet */}
       {!activePicker && !isPinDropMode && currentRoute && (
-        <View style={[styles.bottomSheet, shadows.elevated]}>
+        <View
+          style={[styles.bottomSheet, shadows.elevated, { paddingBottom: bottomOffset }]}
+          onLayout={(e) => setBottomSheetHeight(e.nativeEvent.layout.height)}
+        >
+          <View style={styles.sheetHandle} />
+
           {/* Route Stats Summary */}
           <View style={styles.statsRow}>
-            <View>
+            <View style={{ flex: 1, paddingRight: spacing.sm }}>
               <Text style={styles.routeDistance}>{currentRoute.distanceKm} km</Text>
-              <Text style={styles.routeDuration}>
-                ~{currentRoute.durationMinutes} mins · ETA {new Date(currentRoute.etaDate).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+              <Text style={styles.routeDuration} numberOfLines={1}>
+                ~{currentRoute.durationMinutes} mins · ETA{' '}
+                {new Date(currentRoute.etaDate).toLocaleTimeString([], {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}
               </Text>
             </View>
 
@@ -536,23 +637,31 @@ export const ChooseRouteScreen = ({ navigation }) => {
             )}
           </View>
 
-          {routeNotice ? (
+          {/* Scrollable Advisory Section so CTA button never overflows/clips */}
+          <ScrollView
+            style={styles.sheetScroll}
+            contentContainerStyle={styles.sheetScrollContent}
+            showsVerticalScrollIndicator={false}
+            nestedScrollEnabled
+          >
+            {routeNotice ? (
+              <View style={styles.highwayWarningBox}>
+                <Text style={styles.highwayWarningText}>{routeNotice}</Text>
+              </View>
+            ) : null}
+
+            {/* Mandatory Safety Note */}
             <View style={styles.highwayWarningBox}>
-              <Text style={styles.highwayWarningText}>{routeNotice}</Text>
+              <Text style={styles.highwayWarningText}>
+                ⚠️ Route follows roads and may include highways. Check the road before starting.
+              </Text>
             </View>
-          ) : null}
 
-          {/* Mandatory Safety Note */}
-          <View style={styles.highwayWarningBox}>
-            <Text style={styles.highwayWarningText}>
-              ⚠️ Route follows roads and may include highways. Check the road before starting.
-            </Text>
-          </View>
+            {/* Advisory Briefing Card */}
+            {briefing && <BriefingCard briefing={briefing} />}
+          </ScrollView>
 
-          {/* Advisory Briefing Card */}
-          {briefing && <BriefingCard briefing={briefing} />}
-
-          {/* Next Button */}
+          {/* Pinned Next Button */}
           <TouchableOpacity
             style={styles.nextBtn}
             onPress={handleNextToDetails}
@@ -573,9 +682,9 @@ const styles = StyleSheet.create({
   },
   topContainer: {
     position: 'absolute',
-    top: Platform.OS === 'ios' ? 44 : 16,
-    left: 16,
-    right: 16,
+    top: 36,
+    left: 14,
+    right: 14,
     zIndex: 10,
   },
   locatingBanner: {
@@ -595,25 +704,46 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   routeCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
     backgroundColor: '#FFFFFF',
     borderRadius: borderRadius.md,
-    padding: spacing.md,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.sm,
     borderColor: colors.cardBorder,
     borderWidth: 1,
   },
-  locationRow: {
-    flexDirection: 'row',
+  cardBackBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: colors.softCream,
+    justifyContent: 'center',
     alignItems: 'center',
+    marginRight: spacing.xs,
+  },
+  connectorCol: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: spacing.sm,
+    paddingVertical: 6,
+  },
+  connectorLine: {
+    width: 1.5,
+    height: 24,
+    backgroundColor: colors.cardBorder,
+    marginVertical: 3,
+  },
+  inputsCol: {
+    flex: 1,
+  },
+  locationRow: {
     paddingVertical: 4,
   },
   dot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    marginRight: spacing.sm,
-  },
-  locationTextCol: {
-    flex: 1,
+    width: 9,
+    height: 9,
+    borderRadius: 4.5,
   },
   locationLabel: {
     fontSize: 9,
@@ -623,23 +753,41 @@ const styles = StyleSheet.create({
   },
   locationValue: {
     ...typography.bodyMedium,
+    fontSize: 13.5,
     color: colors.textPrimary,
     fontWeight: '600',
-    marginTop: 2,
+    marginTop: 1,
+  },
+  locationPlaceholder: {
+    color: colors.textMuted,
+    fontWeight: '500',
   },
   divider: {
     height: 1,
     backgroundColor: colors.surfaceBorder,
-    marginVertical: spacing.xs,
-    marginLeft: 18,
+    marginVertical: 4,
+  },
+  swapBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: colors.softCream,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginLeft: spacing.xs,
+  },
+  swapIcon: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: colors.deepMaroon,
   },
   myLocationBtn: {
     position: 'absolute',
     right: 16,
     bottom: 260,
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+    width: 46,
+    height: 46,
+    borderRadius: 23,
     backgroundColor: '#FFFFFF',
     justifyContent: 'center',
     alignItems: 'center',
@@ -648,7 +796,26 @@ const styles = StyleSheet.create({
     zIndex: 10,
   },
   myLocationIcon: {
-    fontSize: 22,
+    fontSize: 21,
+  },
+  promptPill: {
+    position: 'absolute',
+    left: 16,
+    right: 16,
+    backgroundColor: '#FFFFFF',
+    borderRadius: borderRadius.md,
+    borderColor: colors.cardBorder,
+    borderWidth: 1,
+    paddingVertical: 12,
+    paddingHorizontal: spacing.md,
+    alignItems: 'center',
+    zIndex: 10,
+  },
+  promptPillText: {
+    ...typography.caption,
+    color: colors.deepMaroon,
+    fontWeight: '700',
+    textAlign: 'center',
   },
   crosshairContainer: {
     position: 'absolute',
@@ -706,7 +873,17 @@ const styles = StyleSheet.create({
     bottom: 0,
     backgroundColor: colors.background,
     zIndex: 20,
-    paddingTop: Platform.OS === 'ios' ? 44 : 20,
+    paddingTop: 36,
+  },
+  sectionHint: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: colors.textMuted,
+    letterSpacing: 0.9,
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.sm,
+    paddingBottom: 4,
+    backgroundColor: colors.background,
   },
   searchHeader: {
     flexDirection: 'row',
@@ -783,38 +960,59 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     backgroundColor: '#FFFFFF',
-    borderTopLeftRadius: borderRadius.lg,
-    borderTopRightRadius: borderRadius.lg,
-    padding: spacing.md,
-    maxHeight: 280,
+    borderTopLeftRadius: borderRadius.xl,
+    borderTopRightRadius: borderRadius.xl,
+    paddingHorizontal: spacing.md,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: colors.cardBorder,
+    maxHeight: '54%',
+  },
+  sheetHandle: {
+    width: 38,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: colors.cardBorder,
+    alignSelf: 'center',
+    marginBottom: 8,
+  },
+  sheetScroll: {
+    flexShrink: 1,
+  },
+  sheetScrollContent: {
+    paddingBottom: 4,
   },
   statsRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: spacing.xs,
+    marginBottom: 6,
   },
   routeDistance: {
     ...typography.h3,
+    fontSize: 20,
     color: colors.deepMaroon,
   },
   routeDuration: {
     ...typography.caption,
     color: colors.textSecondary,
-    marginTop: 2,
+    marginTop: 1,
   },
   routesTabs: {
     flexDirection: 'row',
     gap: 6,
   },
   routeTab: {
-    paddingHorizontal: 8,
-    paddingVertical: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
     borderRadius: borderRadius.sm,
     backgroundColor: colors.surfaceSecondary,
+    borderWidth: 1,
+    borderColor: colors.cardBorder,
   },
   routeTabActive: {
     backgroundColor: colors.deepMaroon,
+    borderColor: colors.deepMaroon,
   },
   routeTabText: {
     ...typography.caption,
@@ -830,24 +1028,27 @@ const styles = StyleSheet.create({
     borderColor: colors.statusWarning,
     borderWidth: 1,
     borderRadius: borderRadius.sm,
-    padding: spacing.xs,
-    marginVertical: spacing.xs,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 6,
+    marginVertical: 4,
   },
   highwayWarningText: {
-    fontSize: 10,
-    color: '#8D6E63',
+    fontSize: 10.5,
+    color: '#795548',
     lineHeight: 14,
   },
   nextBtn: {
     backgroundColor: colors.saffron,
     borderRadius: borderRadius.md,
-    paddingVertical: spacing.md,
+    paddingVertical: 14,
     alignItems: 'center',
     marginTop: spacing.xs,
+    elevation: 2,
   },
   nextBtnText: {
     ...typography.button,
     color: colors.warmIvory,
     fontWeight: '800',
+    fontSize: 15,
   },
 });

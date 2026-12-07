@@ -8,8 +8,11 @@ import {
   Alert,
   Linking,
   Platform,
+  StatusBar,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ViharMap } from '../../../shared/components/ViharMap';
+import { ArrowLeftIcon } from '../../../shared/components/CustomSvgIcons';
 import { colors } from '../../../core/theme/colors';
 import { typography } from '../../../core/theme/typography';
 import { borderRadius, spacing, shadows } from '../../../core/theme/spacing';
@@ -24,6 +27,7 @@ import { useAuthStore } from '../../auth/hooks/useAuthStore';
 import { batteryService } from '../../../core/services/batteryService';
 
 export const ActiveViharScreen = ({ route, navigation }) => {
+  const insets = useSafeAreaInsets();
   const { route: chosenRoute, weatherData } = route.params || {};
   const storeVihar = useViharStore((s) => s.activeVihar);
   const completeActiveVihar = useViharStore((s) => s.completeActiveVihar);
@@ -211,8 +215,12 @@ export const ActiveViharScreen = ({ route, navigation }) => {
     distanceMeters: remainingMeters,
   };
 
+  const topOffset = Math.max(insets.top, 28) + 8;
+  const bottomOffset = Math.max(insets.bottom, 16);
+
   return (
     <View style={styles.container}>
+      <StatusBar barStyle="dark-content" translucent backgroundColor="transparent" />
       {/* Active Tracking Map (MapLibre, no Google key needed) */}
       <ViharMap
         style={[StyleSheet.absoluteFillObject, { borderRadius: 0 }]}
@@ -227,7 +235,7 @@ export const ActiveViharScreen = ({ route, navigation }) => {
       />
 
       {/* Top Floating Heads-Up Display */}
-      <View style={styles.topHud}>
+      <View style={[styles.topHud, { top: topOffset }]}>
         {/* Route Deviation Banner: 50 / 100 / 500 m */}
         {deviationInfo.level > 0 && !telemetry.holdActive && (
           <View
@@ -250,6 +258,14 @@ export const ActiveViharScreen = ({ route, navigation }) => {
 
         {/* Turn-by-Turn Instruction Banner */}
         <View style={[styles.navBanner, shadows.elevated]}>
+          <TouchableOpacity
+            style={styles.hudBackBtn}
+            onPress={() => navigation.goBack()}
+            activeOpacity={0.7}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <ArrowLeftIcon size={20} color={colors.deepMaroon} />
+          </TouchableOpacity>
           <Text style={styles.navManeuverIcon}>➔</Text>
           <View style={styles.navTextCol}>
             <Text style={styles.navInstruction} numberOfLines={2}>
@@ -275,7 +291,8 @@ export const ActiveViharScreen = ({ route, navigation }) => {
       </View>
 
       {/* Bottom Floating Control Sheet */}
-      <View style={[styles.bottomSheet, shadows.elevated]}>
+      <View style={[styles.bottomSheet, shadows.elevated, { paddingBottom: bottomOffset }]}>
+        <View style={styles.sheetHandle} />
         {/* Progress & Speed Stats */}
         <View style={styles.statsRow}>
           <View style={styles.statCol}>
@@ -296,8 +313,16 @@ export const ActiveViharScreen = ({ route, navigation }) => {
           </View>
         </View>
 
-        {/* Advisory Briefing Card */}
-        {briefing && <BriefingCard briefing={briefing} />}
+        {/* Scrollable Advisory Briefing Card */}
+        {briefing ? (
+          <ScrollView
+            style={styles.sheetScroll}
+            showsVerticalScrollIndicator={false}
+            nestedScrollEnabled
+          >
+            <BriefingCard briefing={briefing} />
+          </ScrollView>
+        ) : null}
 
         {/* Action Button Row */}
         <View style={styles.actionBtnRow}>
@@ -382,10 +407,19 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
   },
+  hudBackBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: colors.softCream,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: spacing.sm,
+  },
   navManeuverIcon: {
-    fontSize: 24,
+    fontSize: 22,
     color: colors.deepMaroon,
-    marginRight: spacing.md,
+    marginRight: spacing.sm,
   },
   navTextCol: {
     flex: 1,
@@ -450,10 +484,24 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     backgroundColor: '#FFFFFF',
-    borderTopLeftRadius: borderRadius.lg,
-    borderTopRightRadius: borderRadius.lg,
-    padding: spacing.md,
-    maxHeight: 280,
+    borderTopLeftRadius: borderRadius.xl,
+    borderTopRightRadius: borderRadius.xl,
+    paddingHorizontal: spacing.md,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: colors.cardBorder,
+    maxHeight: '50%',
+  },
+  sheetHandle: {
+    width: 38,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: colors.cardBorder,
+    alignSelf: 'center',
+    marginBottom: 8,
+  },
+  sheetScroll: {
+    flexShrink: 1,
   },
   statsRow: {
     flexDirection: 'row',

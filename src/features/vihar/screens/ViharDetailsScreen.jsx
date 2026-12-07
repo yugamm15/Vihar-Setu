@@ -8,11 +8,14 @@ import {
   ScrollView,
   ActivityIndicator,
   Alert,
+  StatusBar,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Geolocation from 'react-native-geolocation-service';
 import { colors } from '../../../core/theme/colors';
 import { typography } from '../../../core/theme/typography';
 import { borderRadius, spacing, shadows } from '../../../core/theme/spacing';
+import { AppHeader } from '../../../shared/components/AppHeader';
 import { calculateDistanceMeters } from '../../../core/geo/geoUtils';
 import { viharService } from '../services/viharService';
 import { locationTelemetryService } from '../services/locationTelemetryService';
@@ -21,6 +24,7 @@ import { useAuthStore } from '../../auth/hooks/useAuthStore';
 import { useViharStore } from '../hooks/useViharStore';
 
 export const ViharDetailsScreen = ({ route, navigation }) => {
+  const insets = useSafeAreaInsets();
   const { origin, destination, route: chosenRoute, weatherData, currentPosition } = route.params || {};
   const { user } = useAuthStore();
   const { setActiveVihar } = useViharStore();
@@ -188,20 +192,39 @@ export const ViharDetailsScreen = ({ route, navigation }) => {
 
   return (
     <View style={styles.container}>
-      <ScrollView contentContainerStyle={styles.content}>
-        {/* Header Title */}
-        <Text style={styles.title}>Vihar Seva Details</Text>
-        <Text style={styles.subtitle}>Confirm details before initiating live tracking</Text>
+      <StatusBar barStyle="light-content" backgroundColor={colors.deepMaroon} />
+      <AppHeader
+        title="Vihar Seva Details"
+        subtitle="Confirm details before initiating live tracking"
+        showBack
+        onBack={() => navigation.goBack()}
+      />
 
+      <ScrollView
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: Math.max(insets.bottom, 20) + 24 },
+        ]}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
         {/* Route Card Preview */}
         <View style={[styles.routeCard, shadows.card]}>
           <View style={styles.routeHeader}>
             <Text style={styles.routeHeaderText}>CHOSEN ROUTE</Text>
-            <Text style={styles.distanceBadge}>{chosenRoute?.distanceKm || 0} km</Text>
+            <Text style={styles.distanceBadge}>
+              {chosenRoute?.distanceKm || 0} km · ~{chosenRoute?.durationMinutes || 0} mins
+            </Text>
           </View>
-          <Text style={styles.placeName}>🟢 {origin?.name}</Text>
-          <Text style={styles.arrowText}>↓ walking ({chosenRoute?.durationMinutes || 0} mins)</Text>
-          <Text style={styles.placeName}>🔴 {destination?.name}</Text>
+          <View style={styles.routeEndpointRow}>
+            <View style={[styles.routeDot, { backgroundColor: colors.statusSafe }]} />
+            <Text style={styles.placeName} numberOfLines={2}>{origin?.name}</Text>
+          </View>
+          <View style={styles.routeConnector} />
+          <View style={styles.routeEndpointRow}>
+            <View style={[styles.routeDot, { backgroundColor: colors.deepMaroon }]} />
+            <Text style={styles.placeName} numberOfLines={2}>{destination?.name}</Text>
+          </View>
         </View>
 
         {/* Input: Sadhviji Bhagwant Name */}
@@ -319,7 +342,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: spacing.xs,
+    marginBottom: spacing.sm,
   },
   routeHeaderText: {
     fontSize: 10,
@@ -332,20 +355,32 @@ const styles = StyleSheet.create({
     color: colors.deepMaroon,
     fontWeight: '800',
     paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 4,
+    paddingVertical: 3,
+    borderRadius: 6,
     fontSize: 11,
+  },
+  routeEndpointRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  routeDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+  },
+  routeConnector: {
+    width: 1.5,
+    height: 16,
+    backgroundColor: colors.cardBorder,
+    marginLeft: 4.25,
+    marginVertical: 3,
   },
   placeName: {
     ...typography.bodyMedium,
     fontWeight: '700',
     color: colors.textPrimary,
-  },
-  arrowText: {
-    ...typography.caption,
-    color: colors.textSecondary,
-    marginLeft: 20,
-    marginVertical: 2,
+    flex: 1,
   },
   inputLabel: {
     ...typography.caption,
