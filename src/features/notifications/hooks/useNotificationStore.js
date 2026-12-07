@@ -43,6 +43,7 @@ export const useNotificationStore = create((set, get) => ({
 
   addIncomingNotification: (notification) => {
     notificationService.triggerAlertFeedback(notification.severity);
+    notificationService.showSystemNotification(notification);
     set((state) => ({
       notifications: [notification, ...state.notifications],
       unreadCount: state.unreadCount + 1,

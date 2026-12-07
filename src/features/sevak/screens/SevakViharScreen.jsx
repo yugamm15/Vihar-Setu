@@ -13,7 +13,8 @@ import {
   Platform,
   Linking,
 } from 'react-native';
-import { SafeMapView } from '../../../shared/components/SafeMapView';
+import { ViharMap } from '../../../shared/components/ViharMap';
+import { decodePolylineLatLng } from '../../../core/geo/geoUtils';
 import { colors } from '../../../core/theme/colors';
 import { typography } from '../../../core/theme/typography';
 import { borderRadius, shadows, spacing } from '../../../core/theme/spacing';
@@ -56,7 +57,6 @@ import { holdService, HOLD_REASONS } from '../../vihar/services/holdService';
 import { locationTelemetryService, GPS_STATUS } from '../../vihar/services/locationTelemetryService';
 import { offlineSyncService } from '../../vihar/services/offlineSyncService';
 import { routeDeviationEngine, DEVIATION_STATUS } from '../../vihar/services/routeDeviationEngine';
-import { stationaryWatchdogService } from '../../vihar/services/stationaryWatchdogService';
 import { t } from '../../../core/localization/i18n';
 
 const getLocalizedUpashrayName = (upashray, language) => {
@@ -134,7 +134,7 @@ export const SevakViharScreen = ({ navigation, route }) => {
 
   // Phase 18 Route Deviation State
   const [deviationInfo, setDeviationInfo] = useState({
-    status: DEVIATION_STATUS.ON_TRACK,
+    status: DEVIATION_STATUS?.ON_TRACK || 'ON_TRACK',
     deviationMeters: 0,
     level2Escalated: false,
   });
@@ -244,63 +244,32 @@ export const SevakViharScreen = ({ navigation, route }) => {
     return () => clearInterval(interval);
   }, [activeHold?.hold_start]);
 
-  // Phase 16, 17, 18, 19: Background Location Tracking, Battery Telemetry, Offline Queue, Route Deviation & Stationary Watchdog
+  // Live telemetry / deviation / offline status.
+  // Tracking itself is started & stopped by useViharTrackingLifecycle (SevakNavigator) from the
+  // store's activeVihar, so switching tabs or opening a hold never restarts GPS tracking.
   useEffect(() => {
-    if (!activeVihar?.id || !user?.id) {
-      locationTelemetryService.stopTracking();
-      routeDeviationEngine.reset();
-      stationaryWatchdogService.reset();
-      return;
-    }
-
-    // 1. Subscribe to offline sync engine status
     const unsubOffline = offlineSyncService.subscribe(setOfflineStatus);
-
-    // 2. Subscribe to route deviation engine updates
     const unsubDeviation = routeDeviationEngine.subscribe(setDeviationInfo);
-
-    // 3. Subscribe to stationary watchdog safety checks
-    const unsubWatchdog = stationaryWatchdogService.subscribe((event) => {
-      if (event.type === 'TRIGGER_SAFETY_CHECK') {
-        setShowHeartbeatModal(true);
-      }
-    });
-
-    // 4. Start background & battery-aware location tracking
-    locationTelemetryService.startTracking({
-      viharId: activeVihar.id,
-      subViharId: currentSubVihar?.id || null,
-      userId: user.id,
-    });
-
-    // 5. Subscribe to live telemetry feed
-    const unsubTelemetry = locationTelemetryService.subscribe((snapshot) => {
-      setTelemetry(snapshot);
-      if (snapshot.lastPosition) {
-        // Feed coordinates into Route Deviation Engine
-        routeDeviationEngine.evaluateLocation(
-          snapshot.lastPosition,
-          activeVihar,
-          Boolean(activeHold)
-        );
-
-        // Feed coordinates into Stationary Watchdog
-        stationaryWatchdogService.evaluateMovement(
-          snapshot.lastPosition,
-          activeVihar,
-          Boolean(activeHold)
-        );
-      }
-    });
-
+    const unsubTelemetry = locationTelemetryService.subscribe(setTelemetry);
+    setTelemetry(locationTelemetryService.getTelemetrySnapshot());
     return () => {
-      locationTelemetryService.stopTracking();
       unsubTelemetry();
       unsubOffline();
       unsubDeviation();
-      unsubWatchdog();
     };
-  }, [activeVihar?.id, user?.id, currentSubVihar?.id, activeHold]);
+  }, []);
+
+  // Pause deviation & halt alarms while a hold is active.
+  useEffect(() => {
+    if (activeVihar?.id) locationTelemetryService.setHoldActive(Boolean(activeHold));
+  }, [activeHold, activeVihar?.id]);
+
+  // "Start a hold" from the global halt alarm screen.
+  useEffect(() => {
+    if (route?.params?.openHold && activeVihar?.id && !activeHold) {
+      setHoldModalVisible(true);
+    }
+  }, [route?.params?.openHold]);
 
   // Periodic Safety Heartbeat Countdown (120s Auto-Escalation Engine)
   useEffect(() => {
@@ -337,8 +306,8 @@ export const SevakViharScreen = ({ navigation, route }) => {
     const emergency = await triggerEmergency({
       userId: user.id,
       viharId: activeVihar?.id,
-      latitude: activeVihar?.source_lat || 21.1959,
-      longitude: activeVihar?.source_lng || 72.7933,
+      latitude: telemetry.lastPosition?.latitude ?? activeVihar?.source_lat ?? 21.1959,
+      longitude: telemetry.lastPosition?.longitude ?? activeVihar?.source_lng ?? 72.7933,
       batteryPercentage: telemetry.batteryPercentage || 100,
       triggerType: 'HEARTBEAT_MISSED',
       notes: 'Automated Women Safety Alert: Periodic Safety Heartbeat check was missed during Vihar',
@@ -547,8 +516,8 @@ export const SevakViharScreen = ({ navigation, route }) => {
     const emergency = await triggerEmergency({
       userId: user.id,
       viharId: activeVihar?.id,
-      latitude: activeVihar?.source_lat || 21.1959,
-      longitude: activeVihar?.source_lng || 72.7933,
+      latitude: telemetry.lastPosition?.latitude ?? activeVihar?.source_lat ?? 21.1959,
+      longitude: telemetry.lastPosition?.longitude ?? activeVihar?.source_lng ?? 72.7933,
       batteryPercentage: telemetry.batteryPercentage || 100,
       triggerType: 'MANUAL_SOS',
       notes: 'Immediate women safety assistance requested during Vihar seva in Surat',
@@ -680,8 +649,6 @@ export const SevakViharScreen = ({ navigation, route }) => {
       }
 
       setActiveHold(null);
-      routeDeviationEngine.reset();
-      stationaryWatchdogService.reset();
       await loadViharState(user.id);
       showAlert({
         type: 'SUCCESS',
@@ -713,6 +680,14 @@ export const SevakViharScreen = ({ navigation, route }) => {
     longitude: activeVihar?.dest_lng || 72.7758,
   };
   const mapCenter = liveCoordinate || sourceCoordinate;
+  let plannedRouteLatLng = [];
+  if (activeVihar?.planned_route_polyline) {
+    try {
+      plannedRouteLatLng = decodePolylineLatLng(activeVihar.planned_route_polyline);
+    } catch {
+      plannedRouteLatLng = [];
+    }
+  }
 
   return (
     <View key={language} style={styles.container}>
@@ -775,35 +750,42 @@ export const SevakViharScreen = ({ navigation, route }) => {
               </View>
             ) : null}
 
-            {/* Phase 18: Route Deviation Banners */}
-            {deviationInfo.status === DEVIATION_STATUS.WARNING_LEVEL_1 && !activeHold ? (
-              <View style={styles.deviationWarningBanner}>
-                <AlertTriangleIcon size={18} color={colors.warning} />
+            {/* Route deviation banners: 50 m / 100 m / 500 m */}
+            {deviationInfo.level >= 1 && !activeHold ? (
+              <View
+                style={
+                  deviationInfo.level >= 2 ? styles.deviationCriticalBanner : styles.deviationWarningBanner
+                }
+              >
+                <AlertTriangleIcon size={20} color={deviationInfo.level >= 2 ? colors.white : colors.warning} />
                 <View style={{ flex: 1, marginLeft: spacing.xs }}>
-                  <Text style={styles.deviationWarningTitle}>Route Deviation Notice</Text>
-                  <Text style={styles.deviationWarningText}>
-                    You are ~{deviationInfo.deviationMeters}m off planned route. Please realign or take a hold.
+                  <Text style={deviationInfo.level >= 2 ? styles.deviationCriticalTitle : styles.deviationWarningTitle}>
+                    {deviationInfo.level >= 3
+                      ? 'CRITICAL: 500 m OFF ROUTE'
+                      : deviationInfo.level === 2
+                        ? 'WRONG DIRECTION: 100 m OFF ROUTE'
+                        : 'Wrong direction: 50 m off route'}
+                  </Text>
+                  <Text style={deviationInfo.level >= 2 ? styles.deviationCriticalText : styles.deviationWarningText}>
+                    You are ~{deviationInfo.deviationMeters} m away from the planned route. Please turn back.
+                    {deviationInfo.level >= 3 ? ' Area Vihar Admin and Super Admin have been informed.' : ''}
                   </Text>
                 </View>
-                <TouchableOpacity
-                  style={styles.deviationHoldBtn}
-                  onPress={() => setHoldModalVisible(true)}
-                >
-                  <Text style={styles.deviationHoldBtnText}>Pause</Text>
-                </TouchableOpacity>
+                {deviationInfo.level < 3 ? (
+                  <TouchableOpacity
+                    style={styles.deviationHoldBtn}
+                    onPress={() => setHoldModalVisible(true)}
+                  >
+                    <Text style={styles.deviationHoldBtnText}>Pause</Text>
+                  </TouchableOpacity>
+                ) : null}
               </View>
             ) : null}
 
-            {deviationInfo.status === DEVIATION_STATUS.CRITICAL_LEVEL_2 && !activeHold ? (
-              <View style={styles.deviationCriticalBanner}>
-                <AlertTriangleIcon size={20} color={colors.white} />
-                <View style={{ flex: 1, marginLeft: spacing.xs }}>
-                  <Text style={styles.deviationCriticalTitle}>CRITICAL ROUTE DEVIATION</Text>
-                  <Text style={styles.deviationCriticalText}>
-                    ~{deviationInfo.deviationMeters}m departure from course. Surat Safety Administrators alerted.
-                  </Text>
-                </View>
-              </View>
+            {deviationInfo.approximateRoute && deviationInfo.hasRoute ? (
+              <Text style={{ color: colors.textSecondary, fontSize: 12, marginBottom: spacing.xs }}>
+                Road route unavailable – using an approximate straight-line route (only the 500 m alert is active).
+              </Text>
             ) : null}
 
             {/* 2. Live Map Card */}
@@ -823,13 +805,15 @@ export const SevakViharScreen = ({ navigation, route }) => {
                 {activeVihar.source_name} → {activeVihar.dest_name}
               </Text>
 
-              <SafeMapView
-                sourceCoordinate={sourceCoordinate}
-                destinationCoordinate={destinationCoordinate}
-                liveCoordinate={liveCoordinate}
-                sourceName={activeVihar.source_name}
-                destinationName={activeVihar.dest_name}
-                accuracy={telemetry.lastPosition?.accuracy || 10}
+              <ViharMap
+                height={240}
+                routes={plannedRouteLatLng.length > 1 ? [{ id: 'planned', coordinates: plannedRouteLatLng }] : []}
+                selectedRouteId="planned"
+                traveledPath={telemetry.traveledPath}
+                livePosition={liveCoordinate}
+                source={sourceCoordinate}
+                destination={destinationCoordinate}
+                followUser={Boolean(liveCoordinate)}
               />
 
               {/* Phase 16 & 17: Dynamic Hardware & Telemetry Bar */}

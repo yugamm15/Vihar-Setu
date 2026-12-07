@@ -420,8 +420,8 @@ export const AdminLiveDetailScreen = ({ route, navigation }) => {
 
             <View style={[styles.metricCard, shadows.card]}>
               <Text style={styles.metricLabel}>Battery</Text>
-              <Text style={[styles.metricValue, { color: (liveState?.battery || 100) < 20 ? colors.statusEmergency : colors.textPrimary }]}>
-                {liveState?.battery ? `${liveState.battery}%` : '85%'}
+              <Text style={[styles.metricValue, { color: (liveState?.battery != null && liveState.battery < 20) ? colors.statusEmergency : colors.textPrimary }]}>
+                {liveState?.battery != null ? `${liveState.battery}%` : '—'}
               </Text>
               <Text style={styles.metricSub}>Device charge</Text>
             </View>

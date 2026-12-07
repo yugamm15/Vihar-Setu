@@ -20,6 +20,21 @@ export const VOICE_PROMPTS = {
     hi: 'सावधान! महत्वपूर्ण मार्ग विचलन! एडमिन को सूचित कर दिया गया है।',
     en: 'Warning! Significant route deviation. Admin alert has been dispatched.',
   },
+  ROUTE_DEVIATION_TIER3: {
+    gu: 'ગંભીર ચેતવણી! તમે રૂટથી ૫૦૦ મીટર દૂર છો. વિહાર એડમિન અને સુપર એડમિનને જાણ કરવામાં આવી છે.',
+    hi: 'गंभीर चेतावनी! आप मार्ग से 500 मीटर दूर हैं। विहार एडमिन और सुपर एडमिन को सूचित किया गया है।',
+    en: 'Critical warning! You are 500 meters away from the route. Vihar admin and super admin have been informed.',
+  },
+  BACK_ON_ROUTE: {
+    gu: 'તમે ફરીથી નિર્ધારિત રૂટ પર છો.',
+    hi: 'आप फिर से निर्धारित मार्ग पर हैं।',
+    en: 'You are back on the planned route.',
+  },
+  EMERGENCY_ADMIN_INFORMED: {
+    gu: 'કોઈ જવાબ નથી. વિહાર એડમિન અને સુપર એડમિનને જાણ કરવામાં આવી છે.',
+    hi: 'कोई जवाब नहीं मिला। विहार एडमिन और सुपर एडमिन को सूचित किया गया है।',
+    en: 'No response received. Vihar admin and super admin have been informed.',
+  },
   EMERGENCY_TRIGGERED: {
     gu: 'સુરક્ષા એલર્ટ! સુરત કંટ્રોલ રૂમ અને ૧૧૨ ને જાણ કરવામાં આવી છે.',
     hi: 'सुरक्षा अलर्ट! आपातकालीन सहायता अनुरोध भेज दिया गया है।',
@@ -92,13 +107,15 @@ class VoiceAlertService {
 
     const message = promptGroup[lang] || promptGroup.en || promptGroup.gu;
 
-    // Vibration pattern based on severity
-    if (promptKey === 'EMERGENCY_TRIGGERED' || promptKey === 'ROUTE_DEVIATION_TIER2') {
-      Vibration.vibrate([0, 500, 200, 500]);
-    } else if (promptKey === 'ROUTE_DEVIATION_TIER1') {
-      Vibration.vibrate([0, 300, 150, 300]);
-    } else {
-      Vibration.vibrate(200);
+    // Vibration pattern based on severity (deviation/halt prompts get their own pattern
+    // from alertEffectsService, so skip them here to avoid overriding it).
+    const ownVibration = ['ROUTE_DEVIATION_TIER1', 'ROUTE_DEVIATION_TIER2', 'ROUTE_DEVIATION_TIER3', 'BACK_ON_ROUTE', 'SAFETY_CHECK', 'EMERGENCY_ADMIN_INFORMED'];
+    if (!ownVibration.includes(promptKey)) {
+      if (promptKey === 'EMERGENCY_TRIGGERED') {
+        Vibration.vibrate([0, 500, 200, 500]);
+      } else {
+        Vibration.vibrate(200);
+      }
     }
 
     // TTS announcement

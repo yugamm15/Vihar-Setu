@@ -212,6 +212,18 @@ export const useViharStore = create((set, get) => ({
   },
 
   /**
+   * Put a freshly started vihar (from ViharDetails / start_vihar RPC) into the store.
+   * useViharTrackingLifecycle watches activeVihar and starts / stops GPS tracking.
+   */
+  setActiveVihar: (vihar) => {
+    set({ activeVihar: vihar || null, error: null });
+  },
+
+  clearActiveVihar: () => {
+    set({ activeVihar: null, activeEmergency: null });
+  },
+
+  /**
    * Trigger Pre-Vihar 30-min Alarm state
    */
   setAlarmTriggered: (triggered) => {

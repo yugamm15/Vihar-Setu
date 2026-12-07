@@ -7,7 +7,8 @@
     "ios": "npx @react-native-community/cli run-ios",
     "start": "npx @react-native-community/cli start",
     "test": "jest",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "postinstall": "node scripts/ensure-local-keys.js"
   },
   "dependencies": {
     "@maplibre/maplibre-react-native": "^10.4.2",
@@ -22,9 +23,9 @@
     "react": "18.2.0",
     "react-native": "0.77.3",
     "react-native-geolocation-service": "^5.3.1",
-    "react-native-gesture-handler": "^2.22.1",
+    "react-native-gesture-handler": "2.22.1",
     "react-native-maps": "1.18.0",
-    "react-native-safe-area-context": "^5.1.0",
+    "react-native-safe-area-context": "5.1.0",
     "react-native-screens": "^3.31.1",
     "react-native-svg": "^15.11.1",
     "react-native-tts": "^4.1.1",
@@ -37,7 +38,10 @@
     "@babel/runtime": "^7.24.5",
     "@react-native-community/cli": "15.0.1",
     "@react-native/babel-preset": "0.77.3",
+    "@react-native/eslint-config": "0.77.3",
     "@react-native/metro-config": "0.77.3",
+    "eslint": "^8.57.0",
+    "eslint-plugin-jest": "^27.9.0",
     "metro-react-native-babel-preset": "^0.77.0"
   }
 }

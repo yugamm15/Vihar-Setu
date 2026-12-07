@@ -20,7 +20,7 @@ import {
   ClockIcon,
   PhoneIcon,
 } from '../../../shared/components/CustomSvgIcons';
-import { routeDeviationEngine, DEVIATION_STATUS } from '../../vihar/services/routeDeviationEngine';
+import { alertEffectsService } from '../../vihar/services/alertEffectsService';
 import { voiceAlertService } from '../../../core/services/voiceAlertService';
 import { smsFallbackService } from '../../vihar/services/smsFallbackService';
 
@@ -36,65 +36,40 @@ export const SimulationScreen = ({ navigation }) => {
     setLogMessages((prev) => [`[${timestamp}] ${msg}`, ...prev.slice(0, 15)]);
   };
 
-  // Mock Active Vihar reference (Athwa Gate -> Adajan Gam)
-  const mockVihar = {
-    id: 'sim-vihar-surat',
-    source_name: 'Athwa Gate Jinalay',
-    dest_name: 'Adajan Tri-Mandir Upashray',
-    source_lat: 21.1959,
-    source_lng: 72.7933,
-    dest_lat: 21.1442,
-    dest_lng: 72.7758,
-  };
-
+  // Local demo of the sevak-side alarms (no server calls, does not touch a real running vihar).
   const handleSimulateNormalWalk = () => {
     setActiveScenario('NORMAL');
-    // Coords on the line (deviation ~15m)
-    const normalCoords = { latitude: 21.1957, longitude: 72.7932 };
-    const res = routeDeviationEngine.evaluateLocation(normalCoords, mockVihar, false);
-    addLog(`Normal Walk: Drift is 15m. Status: ${res} (SAFE)`);
+    addLog('Normal walk: 20 m from route. Below 50 m → no alert.');
   };
 
   const handleSimulate90mDrift = () => {
     setActiveScenario('DRIFT_90M');
-    // Coords with 90m cross-track drift
-    const coords90 = { latitude: 21.1950, longitude: 72.7925 };
-    const res = routeDeviationEngine.evaluateLocation(coords90, mockVihar, false);
-    addLog(`Drift 90m: Within tolerance limit. Status: ${res} (NO ALERT)`);
+    alertEffectsService.deviationAlarm(1, 60);
+    addLog('LEVEL 1: 60 m from route (≥50 m). Wrong-direction notification + vibration + voice.');
   };
 
   const handleSimulate110mDrift = () => {
     setActiveScenario('TIER_1');
-    // Coords with 110m drift (>100m threshold)
-    const coords110 = { latitude: 21.1945, longitude: 72.7920 };
-    const res = routeDeviationEngine.evaluateLocation(coords110, mockVihar, false);
-    voiceAlertService.speakDeviationAlert(110);
-    addLog(`TIER 1 TRIGGERED: 110m drift (>100m). Gentle local voice alert activated!`);
+    alertEffectsService.deviationAlarm(2, 120);
+    addLog('LEVEL 2: 120 m from route (≥100 m). Loud alarm, full-screen warning, repeats every minute.');
   };
 
   const handleSimulate510mDrift = () => {
     setActiveScenario('TIER_2');
-    // Coords with 510m drift (>500m threshold)
-    const coords510 = { latitude: 21.1910, longitude: 72.7890 };
-    const res = routeDeviationEngine.evaluateLocation(coords510, mockVihar, false);
-    voiceAlertService.speakDeviationAlert(510);
-    addLog(`TIER 2 TRIGGERED: 510m drift (>500m). Loud alarm & Admin Push Alert dispatched!`);
+    alertEffectsService.deviationAlarm(3, 520);
+    addLog('LEVEL 3: 520 m from route (≥500 m). Critical alarm + area Vihar Admin and Super Admin notified.');
   };
 
   const handleSimulate1050mDrift = () => {
     setActiveScenario('TIER_3');
-    // Coords with 1050m drift (>1000m threshold)
-    const coords1050 = { latitude: 21.1850, longitude: 72.7820 };
-    const res = routeDeviationEngine.evaluateLocation(coords1050, mockVihar, false);
-    voiceAlertService.speakEmergencyTriggered();
-    addLog(`TIER 3 CRITICAL EMERGENCY: 1050m departure. Automatic Emergency SOS & Admin 1->2->3 Call Chain!`);
+    alertEffectsService.haltEscalated();
+    addLog('Halt unanswered: 5 min stop + 2 min no response → admins + super admins notified.');
   };
 
   const handleSimulateReturnToRoute = () => {
     setActiveScenario('RETURN');
-    const returnCoords = { latitude: 21.1958, longitude: 72.7933 };
-    const res = routeDeviationEngine.evaluateLocation(returnCoords, mockVihar, false);
-    addLog(`Returned to planned route (<60m). Local alarm auto-cleared. Status: ${res}`);
+    alertEffectsService.backOnRoute();
+    addLog('Back within 35 m of route → "Back on route", episode closed for admins.');
   };
 
   const handleSimulateLowBattery = () => {
@@ -174,8 +149,8 @@ export const SimulationScreen = ({ navigation }) => {
         >
           <NavigationIcon size={20} color={colors.saffronDark} />
           <View style={styles.btnTextCol}>
-            <Text style={styles.simBtnTitle}>2. Drift 90m (Within Limit)</Text>
-            <Text style={styles.simBtnSub}>Expected: Below 100m threshold, No Alert</Text>
+            <Text style={styles.simBtnTitle}>2. Drift 60m (Level 1 ≥50m)</Text>
+            <Text style={styles.simBtnSub}>Expected: Wrong-direction notification</Text>
           </View>
         </TouchableOpacity>
 
@@ -186,8 +161,8 @@ export const SimulationScreen = ({ navigation }) => {
         >
           <AlertTriangleIcon size={20} color={colors.statusWarning} />
           <View style={styles.btnTextCol}>
-            <Text style={styles.simBtnTitle}>3. Drift 110m (Tier 1 &gt;100m)</Text>
-            <Text style={styles.simBtnSub}>Expected: Gentle Voice &amp; Vibration Alert</Text>
+            <Text style={styles.simBtnTitle}>3. Drift 120m (Level 2 ≥100m)</Text>
+            <Text style={styles.simBtnSub}>Expected: Loud alarm + full-screen warning</Text>
           </View>
         </TouchableOpacity>
 
@@ -198,8 +173,8 @@ export const SimulationScreen = ({ navigation }) => {
         >
           <AlertTriangleIcon size={20} color="#D84315" />
           <View style={styles.btnTextCol}>
-            <Text style={styles.simBtnTitle}>4. Drift 510m (Tier 2 &gt;500m)</Text>
-            <Text style={styles.simBtnSub}>Expected: Loud Siren + Admin Push Notification</Text>
+            <Text style={styles.simBtnTitle}>4. Drift 520m (Level 3 ≥500m)</Text>
+            <Text style={styles.simBtnSub}>Expected: Critical alarm + Admin &amp; Super Admin notified</Text>
           </View>
         </TouchableOpacity>
 
@@ -211,9 +186,9 @@ export const SimulationScreen = ({ navigation }) => {
           <AlertTriangleIcon size={20} color={colors.statusEmergency} />
           <View style={styles.btnTextCol}>
             <Text style={[styles.simBtnTitle, { color: colors.statusEmergency }]}>
-              5. Drift 1.05 km (Tier 3 &gt;1000m)
+              5. Halt 5 min, no response
             </Text>
-            <Text style={styles.simBtnSub}>Expected: Critical SOS Event + Admin 1-&gt;2-&gt;3 Escalation</Text>
+            <Text style={styles.simBtnSub}>Expected: Admins + Super Admins informed</Text>
           </View>
         </TouchableOpacity>
 

@@ -1,3 +1,4 @@
+import notifee, { AndroidImportance } from '@notifee/react-native';
 import { Vibration, Platform } from 'react-native';
 import { supabase } from '../../../core/config/supabase';
 
@@ -94,6 +95,38 @@ class NotificationService {
   /**
    * Trigger physical device vibration for critical alerts
    */
+  /**
+   * Heads-up phone notification for important incoming alerts (route deviation, halt, SOS)
+   * so admins / super admins notice them even when the app is in the background.
+   */
+  async showSystemNotification(notification) {
+    try {
+      const severity = notification?.severity || 'INFO';
+      if (!['WARNING', 'CRITICAL', 'EMERGENCY'].includes(severity)) return;
+      const channelId = await notifee.createChannel({
+        id: 'admin-safety-alerts',
+        name: 'Vihar Safety Alerts',
+        importance: AndroidImportance.HIGH,
+        vibration: true,
+        sound: 'default',
+      });
+      await notifee.displayNotification({
+        id: notification.id ? String(notification.id) : undefined,
+        title: notification.title || 'Vihar safety alert',
+        body: notification.body || notification.message || '',
+        android: {
+          channelId,
+          importance: AndroidImportance.HIGH,
+          smallIcon: 'ic_launcher',
+          color: severity === 'WARNING' ? '#D97706' : '#B91C1C',
+          pressAction: { id: 'default', launchActivity: 'default' },
+        },
+      });
+    } catch (err) {
+      // Non-fatal
+    }
+  }
+
   triggerAlertFeedback(severity = 'INFO') {
     try {
       if (severity === 'CRITICAL' || severity === 'EMERGENCY') {

@@ -22,6 +22,49 @@ import { formatDistance, formatDuration } from '../../../core/geo/geoUtils';
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 
+const DEVIATION_LABELS = {
+  1: { text: 'Off route ≥50 m', bg: '#FFF8E1', fg: '#8D6E00' },
+  2: { text: 'Wrong direction ≥100 m', bg: '#FFE0B2', fg: '#BF360C' },
+  3: { text: 'CRITICAL ≥500 m off route', bg: '#FFCDD2', fg: '#B71C1C' },
+};
+
+/** Live safety strip: route deviation level + halt duration (from vihar_live_state). */
+const SafetyAlertStrip = ({ item, compact = false }) => {
+  if (!item || item.hold_active) return null;
+  const level = Number(item.deviation_level || 0);
+  const haltMinutes = item.stationary_since
+    ? Math.max(0, Math.floor((Date.now() - new Date(item.stationary_since).getTime()) / 60000))
+    : null;
+  if (level <= 0 && haltMinutes == null) return null;
+
+  const dev = DEVIATION_LABELS[Math.min(level, 3)];
+  return (
+    <View style={[stripStyles.row, compact && { marginTop: 6 }]}>
+      {dev ? (
+        <View style={[stripStyles.chip, { backgroundColor: dev.bg }]}>
+          <Text style={[stripStyles.chipText, { color: dev.fg }]}>
+            ⚠️ {dev.text}
+            {item.deviation_distance_m != null ? ` · ${Math.round(item.deviation_distance_m)} m` : ''}
+          </Text>
+        </View>
+      ) : null}
+      {haltMinutes != null ? (
+        <View style={[stripStyles.chip, { backgroundColor: '#FFEBEE' }]}>
+          <Text style={[stripStyles.chipText, { color: '#B71C1C' }]}>
+            ⏱️ Halted {haltMinutes} min (no hold)
+          </Text>
+        </View>
+      ) : null}
+    </View>
+  );
+};
+
+const stripStyles = StyleSheet.create({
+  row: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 },
+  chip: { borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4 },
+  chipText: { fontSize: 11, fontWeight: '800' },
+});
+
 export const AdminLiveBottomSheet = ({
   vihars = [],
   selectedVihar = null,
@@ -69,12 +112,14 @@ export const AdminLiveBottomSheet = ({
             </View>
           )}
 
+          <SafetyAlertStrip item={selectedVihar} />
+
           {/* Telemetry Metric Tiles */}
           <View style={styles.telemetryGrid}>
             <View style={styles.telItem}>
               <Text style={styles.telLabel}>BATTERY</Text>
-              <Text style={[styles.telValue, { color: selectedVihar.battery <= 20 ? colors.statusEmergency : colors.deepMaroon }]}>
-                {selectedVihar.battery != null ? `${selectedVihar.battery}%` : '92%'}
+              <Text style={[styles.telValue, { color: (selectedVihar.battery != null && selectedVihar.battery <= 20) ? colors.statusEmergency : colors.deepMaroon }]}>
+                {selectedVihar.battery != null ? `${selectedVihar.battery}%` : '—'}
               </Text>
             </View>
 
@@ -203,10 +248,12 @@ export const AdminLiveBottomSheet = ({
                   </Text>
                 </View>
 
+                <SafetyAlertStrip item={item} compact />
+
                 {/* Bottom telemetry line */}
                 <View style={styles.cardBottomRow}>
                   <Text style={styles.metaBadge}>
-                    ⚡ {item.battery != null ? `${item.battery}%` : '92%'}
+                    ⚡ {item.battery != null ? `${item.battery}%` : '—'}
                   </Text>
                   <Text style={styles.metaBadge}>
                     🏃 {item.speed != null ? `${Number(item.speed).toFixed(1)} km/h` : '4.0 km/h'}

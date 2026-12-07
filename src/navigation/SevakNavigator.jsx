@@ -11,6 +11,8 @@ import { SevakMoreScreen } from '../features/sevak/screens/SevakMoreScreen';
 import { ChooseRouteScreen } from '../features/vihar/screens/ChooseRouteScreen';
 import { ViharDetailsScreen } from '../features/vihar/screens/ViharDetailsScreen';
 import { ActiveViharScreen } from '../features/vihar/screens/ActiveViharScreen';
+import { ViharSafetyAlertsOverlay } from '../features/vihar/components/ViharSafetyAlertsOverlay';
+import { useViharTrackingLifecycle } from '../features/vihar/hooks/useViharTrackingLifecycle';
 import {
   HomeIcon,
   NavigationIcon,
@@ -103,12 +105,18 @@ const SevakTabNavigator = () => {
 };
 
 export const SevakNavigator = () => {
+  // Starts/stops live GPS tracking from the active vihar in the store (one owner for the whole app).
+  useViharTrackingLifecycle();
+
   return (
+    <>
     <Stack.Navigator screenOptions={{ headerShown: false }}>
       <Stack.Screen name="SevakTabs" component={SevakTabNavigator} />
       <Stack.Screen name="ChooseRoute" component={ChooseRouteScreen} />
       <Stack.Screen name="ViharDetails" component={ViharDetailsScreen} />
       <Stack.Screen name="ActiveVihar" component={ActiveViharScreen} />
     </Stack.Navigator>
+    <ViharSafetyAlertsOverlay />
+    </>
   );
 };

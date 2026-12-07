@@ -1,235 +1,314 @@
-import { distanceToPolyline, decodePolyline } from '../../../core/geo/geoUtils';
-import { voiceAlertService } from '../../../core/services/voiceAlertService';
-import { supabase } from '../../../core/config/supabase';
+import { distanceToPolyline, decodePolyline, calculateDistanceMeters } from '../../../core/geo/geoUtils';
+import { alertEffectsService } from './alertEffectsService';
+import { reportViharAlert, newEpisodeId } from './viharAlertReporter';
 
-export const DEVIATION_TIERS = {
-  ON_TRACK: 0,
-  TIER_1: 1, // > 100m
-  TIER_2: 2, // > 500m
-  TIER_3: 3, // > 1000m (1 km)
+/**
+ * Route Deviation Engine
+ *
+ * Checks every GPS fix against the planned walking route.
+ *   Level 1  ≥ 50 m   → local alarm ("wrong direction")
+ *   Level 2  ≥ 100 m  → louder local alarm, repeated every minute until acknowledged
+ *   Level 3  ≥ 500 m  → critical alarm + area Vihar Admin and Super Admin are notified (server side)
+ * Back within 35 m   → "back on route", episode closed.
+ *
+ * False alarm protection:
+ *   - fixes with accuracy worse than 40 m are ignored
+ *   - a level must be seen on ≥ 2 fixes spread over ≥ 8 s before it is raised
+ *   - levels only step down when clearly below the threshold (hysteresis)
+ *   - while a hold is active nothing is evaluated
+ *   - if the planned route is only an approximate straight line (no road route was available),
+ *     only the 500 m level is used, because 50/100 m off a straight line is normal on real roads.
+ */
+
+export const DEVIATION_THRESHOLDS_M = { 1: 50, 2: 100, 3: 500 };
+const RETURN_TO_ROUTE_M = 35;
+const STEP_DOWN_FACTOR = 0.8;
+const SUSTAIN_MS = 8000;
+const SUSTAIN_FIXES = 2;
+const MAX_ACCURACY_M = 40;
+const REPEAT_ALARM_MS = 60000;
+
+export const DEVIATION_TIERS = { ON_TRACK: 0, TIER_1: 1, TIER_2: 2, TIER_3: 3 };
+
+export const DEVIATION_STATUS = {
+  ON_TRACK: 'ON_TRACK',
+  WARNING_LEVEL_1: 'WARNING_LEVEL_1',
+  CRITICAL_LEVEL_2: 'CRITICAL_LEVEL_2',
+  CRITICAL_LEVEL_3: 'CRITICAL_LEVEL_3',
 };
+
+const STATUS_BY_LEVEL = [
+  DEVIATION_STATUS.ON_TRACK,
+  DEVIATION_STATUS.WARNING_LEVEL_1,
+  DEVIATION_STATUS.CRITICAL_LEVEL_2,
+  DEVIATION_STATUS.CRITICAL_LEVEL_3,
+];
+
+/** A route whose every vertex lies on the start→end chord is a straight-line fallback. */
+export function isStraightLineRoute(points) {
+  if (!points || points.length < 2) return false;
+  if (points.length === 2) return true;
+  const [sLng, sLat] = points[0];
+  const [eLng, eLat] = points[points.length - 1];
+  const chord = calculateDistanceMeters(sLat, sLng, eLat, eLng);
+  if (chord < 200) return false;
+  const chordLine = [points[0], points[points.length - 1]];
+  return points.every(([lng, lat]) => distanceToPolyline({ latitude: lat, longitude: lng }, chordLine) < 3);
+}
 
 class RouteDeviationEngine {
   constructor() {
-    this.currentTier = DEVIATION_TIERS.ON_TRACK;
-    this.currentDeviationMeters = 0;
-    this.maxDeviationMeters = 0;
-    this.deviationStartTime = null;
-    this.sustainedTier = DEVIATION_TIERS.ON_TRACK;
-    this.tierCandidateTime = null;
-    this.currentRouteEventId = null;
-
-    // Thresholds (configurable via system_settings)
-    this.tier1Meters = 100;
-    this.tier2Meters = 500;
-    this.tier3Meters = 1000;
-    this.sustainSeconds = 15;
-    this.returnMarginMeters = 60;
-    this.accuracyLimitMeters = 50;
-
-    this.polylinePoints = []; // GeoJSON [lng, lat]
+    this.polylinePoints = [];
+    this.approximateRoute = false;
     this.listeners = new Set();
+    this._resetState();
+  }
+
+  _resetState() {
+    this.level = 0;
+    this.distanceMeters = 0;
+    this.maxDistanceMeters = 0;
+    this.episodeId = null;
+    this.episodeStartedAt = null;
+    this.candidateLevel = 0;
+    this.candidateSince = null;
+    this.candidateFixes = 0;
+    this.acknowledged = false;
+    this.lastAlarmAt = 0;
+    this.lastCoords = null;
   }
 
   /**
-   * Set active route geometry for distance checking
+   * @param {string|Array} route encoded polyline, or array of [lng,lat] / {latitude,longitude}
+   * @param {{approximate?: boolean}} options
    */
-  setRoute(encodedPolyline) {
-    if (!encodedPolyline) return;
-    this.polylinePoints = decodePolyline(encodedPolyline);
+  setRoute(route, options = {}) {
+    let points = [];
+    if (typeof route === 'string' && route.length > 0) {
+      try {
+        points = decodePolyline(route);
+      } catch (e) {
+        console.warn('[DeviationEngine] Could not decode route polyline:', e?.message);
+      }
+    } else if (Array.isArray(route)) {
+      points = route
+        .map((p) => (Array.isArray(p) ? p : [p.longitude ?? p.lng, p.latitude ?? p.lat]))
+        .filter(([lng, lat]) => Number.isFinite(lng) && Number.isFinite(lat));
+    }
+    this.polylinePoints = points;
+    this.approximateRoute = Boolean(options.approximate) || isStraightLineRoute(points);
+    this._notify();
   }
 
-  /**
-   * Reset deviation engine state
-   */
+  hasRoute() {
+    return this.polylinePoints.length >= 2;
+  }
+
+  clearRoute() {
+    this.polylinePoints = [];
+    this.approximateRoute = false;
+    this.reset();
+  }
+
   reset() {
-    this.currentTier = DEVIATION_TIERS.ON_TRACK;
-    this.currentDeviationMeters = 0;
-    this.maxDeviationMeters = 0;
-    this.deviationStartTime = null;
-    this.sustainedTier = DEVIATION_TIERS.ON_TRACK;
-    this.tierCandidateTime = null;
-    this.currentRouteEventId = null;
-    this._notifyListeners();
+    this._resetState();
+    alertEffectsService.clearDeviation();
+    this._notify();
+  }
+
+  _levelForDistance(distance) {
+    if (this.approximateRoute) {
+      return distance >= DEVIATION_THRESHOLDS_M[3] ? 3 : 0;
+    }
+    if (distance >= DEVIATION_THRESHOLDS_M[3]) return 3;
+    if (distance >= DEVIATION_THRESHOLDS_M[2]) return 2;
+    if (distance >= DEVIATION_THRESHOLDS_M[1]) return 1;
+    return 0;
   }
 
   /**
-   * Evaluate a live GPS coordinate against the planned polyline
-   * @param {object} coords - { latitude, longitude, accuracy }
+   * Evaluate a GPS fix.
+   * @param {{latitude:number, longitude:number, accuracy?:number}} coords
    * @param {string} viharId
    * @param {boolean} isHoldActive
+   * @returns {number} current level 0-3
    */
-  async evaluateLocation(coords, viharId, isHoldActive = false) {
-    if (!coords || this.polylinePoints.length < 2) return this.currentTier;
-
-    // Accuracy guard: Ignore noisy GPS fixes worse than 50m
-    if (coords.accuracy && coords.accuracy > this.accuracyLimitMeters) {
-      return this.currentTier;
-    }
-
-    // Bypass check if an authorized Hold is active
+  evaluateLocation(coords, viharId, isHoldActive = false) {
+    if (!coords || !viharId || !this.hasRoute()) return this.level;
     if (isHoldActive) {
-      return this.currentTier;
+      this.candidateSince = null;
+      this.candidateFixes = 0;
+      return this.level;
     }
+    if (Number.isFinite(coords.accuracy) && coords.accuracy > MAX_ACCURACY_M) return this.level;
 
-    // Compute shortest perpendicular distance to route polyline
-    const distMeters = distanceToPolyline(
+    const distance = distanceToPolyline(
       { latitude: coords.latitude, longitude: coords.longitude },
       this.polylinePoints
     );
-
-    this.currentDeviationMeters = distMeters;
-    if (distMeters > this.maxDeviationMeters) {
-      this.maxDeviationMeters = distMeters;
-    }
-
+    this.distanceMeters = distance;
+    this.lastCoords = coords;
     const now = Date.now();
 
-    // 1. Check Return Hysteresis (Distance dropped below 60m)
-    if (distMeters < this.returnMarginMeters && this.currentTier > DEVIATION_TIERS.ON_TRACK) {
-      await this._handleReturnToRoute(viharId, coords);
-      return this.currentTier;
+    // 1. Back on route
+    if (this.level > 0 && distance < RETURN_TO_ROUTE_M) {
+      this._closeEpisode(viharId, coords);
+      return this.level;
     }
 
-    // 2. Determine Candidate Tier
-    let candidateTier = DEVIATION_TIERS.ON_TRACK;
-    if (distMeters >= this.tier3Meters) {
-      candidateTier = DEVIATION_TIERS.TIER_3;
-    } else if (distMeters >= this.tier2Meters) {
-      candidateTier = DEVIATION_TIERS.TIER_2;
-    } else if (distMeters >= this.tier1Meters) {
-      candidateTier = DEVIATION_TIERS.TIER_1;
+    if (this.level > 0) this.maxDistanceMeters = Math.max(this.maxDistanceMeters, distance);
+
+    const rawLevel = this._levelForDistance(distance);
+
+    // 2. Step down (e.g. walking back from 500 m to 80 m) – no new alarm.
+    if (rawLevel < this.level && rawLevel > 0) {
+      const threshold = DEVIATION_THRESHOLDS_M[this.level];
+      if (distance < threshold * STEP_DOWN_FACTOR) {
+        this.level = rawLevel;
+        this.candidateSince = null;
+        this.candidateFixes = 0;
+      }
+      this._notify();
+      return this.level;
     }
 
-    // 3. 15-Second Sustain Guard
-    if (candidateTier > this.currentTier) {
-      if (!this.tierCandidateTime || candidateTier !== this.sustainedTier) {
-        this.sustainedTier = candidateTier;
-        this.tierCandidateTime = now;
+    // 3. Escalation needs a sustained reading
+    if (rawLevel > this.level) {
+      // The timer keeps running while the reading stays above the current level, even if
+      // it moves between e.g. 60 m and 120 m; we escalate to the level seen on the latest fix.
+      if (!this.candidateSince) {
+        this.candidateSince = now;
+        this.candidateFixes = 1;
       } else {
-        const sustainedDurationSec = (now - this.tierCandidateTime) / 1000;
-        if (sustainedDurationSec >= this.sustainSeconds) {
-          // Tier confirmed after 15 seconds continuous sustain!
-          await this._triggerTierEscalation(candidateTier, viharId, coords);
-        }
+        this.candidateFixes += 1;
+      }
+      this.candidateLevel = rawLevel;
+      if (now - this.candidateSince >= SUSTAIN_MS && this.candidateFixes >= SUSTAIN_FIXES) {
+        this._escalate(rawLevel, viharId, coords);
       }
     } else {
-      this.tierCandidateTime = null;
+      this.candidateSince = null;
+      this.candidateFixes = 0;
+      this.candidateLevel = 0;
     }
 
-    this._notifyListeners();
-    return this.currentTier;
+    // 4. Repeat alarm at level ≥ 2 until the sevak acknowledges
+    if (this.level >= 2 && !this.acknowledged && now - this.lastAlarmAt >= REPEAT_ALARM_MS) {
+      this.lastAlarmAt = now;
+      alertEffectsService.deviationAlarm(this.level, distance, { approximateRoute: this.approximateRoute });
+    }
+
+    this._notify();
+    return this.level;
   }
 
-  /**
-   * Handle escalation to Tier 1, 2, or 3
-   */
-  async _triggerTierEscalation(tier, viharId, coords) {
-    this.currentTier = tier;
-    this.tierCandidateTime = null;
+  _escalate(level, viharId, coords) {
+    const previous = this.level;
+    this.level = level;
+    this.candidateSince = null;
+    this.candidateFixes = 0;
+    this.candidateLevel = 0;
+    this.acknowledged = false;
+    this.lastAlarmAt = Date.now();
+    this.maxDistanceMeters = Math.max(this.maxDistanceMeters, this.distanceMeters);
 
-    if (!this.deviationStartTime) {
-      this.deviationStartTime = new Date();
+    if (previous === 0) {
+      this.episodeId = newEpisodeId('dev');
+      this.episodeStartedAt = Date.now();
     }
 
-    if (tier === DEVIATION_TIERS.TIER_1) {
-      // TIER 1: Gentle Alert (Voice + Vibration + Event)
-      voiceAlertService.announce('ROUTE_DEVIATION_TIER1');
-      try {
-        const { data } = await supabase.rpc('record_route_event', {
-          p_vihar_id: viharId,
-          p_event_type: 'DEVIATION_START',
-          p_severity: 'WARNING',
-          p_message: `Route deviation Level 1: ${this.currentDeviationMeters}m from planned path.`,
-          p_latitude: coords.latitude,
-          p_longitude: coords.longitude,
-          p_metadata: { distance_m: this.currentDeviationMeters, tier: 1 },
-        });
-        this.currentRouteEventId = data;
-      } catch (e) {
-        console.warn('[DeviationEngine] Record Tier 1 event failed:', e);
-      }
-    } else if (tier === DEVIATION_TIERS.TIER_2) {
-      // TIER 2: Loud Alarm + Strong Voice + Admin Alert
-      voiceAlertService.announce('ROUTE_DEVIATION_TIER2');
-      try {
-        await supabase.rpc('record_route_event', {
-          p_vihar_id: viharId,
-          p_event_type: 'DEVIATION_START',
-          p_severity: 'WARNING',
-          p_message: `Route deviation Level 2 (High): ${this.currentDeviationMeters}m from planned path.`,
-          p_latitude: coords.latitude,
-          p_longitude: coords.longitude,
-          p_metadata: { distance_m: this.currentDeviationMeters, tier: 2 },
-        });
-      } catch (e) {
-        console.warn('[DeviationEngine] Record Tier 2 event failed:', e);
-      }
-    } else if (tier === DEVIATION_TIERS.TIER_3) {
-      // TIER 3: Critical Emergency (1 km deviation)
-      voiceAlertService.announce('EMERGENCY_TRIGGERED');
-      try {
-        await supabase.rpc('create_emergency', {
-          p_vihar_id: viharId,
-          p_trigger_type: 'ROUTE_DEVIATION_1KM',
-          p_latitude: coords.latitude,
-          p_longitude: coords.longitude,
-          p_battery_percentage: 100,
-        });
-      } catch (e) {
-        console.warn('[DeviationEngine] Create Tier 3 emergency failed:', e);
-      }
-    }
+    alertEffectsService.deviationAlarm(level, this.distanceMeters, { approximateRoute: this.approximateRoute });
 
-    this._notifyListeners();
+    reportViharAlert({
+      viharId,
+      type: 'DEVIATION',
+      level,
+      distanceMeters: this.distanceMeters,
+      latitude: coords.latitude,
+      longitude: coords.longitude,
+      durationSeconds: this.episodeStartedAt ? (Date.now() - this.episodeStartedAt) / 1000 : 0,
+      episodeId: this.episodeId,
+      message: this.approximateRoute
+        ? `Sevak is ${Math.round(this.distanceMeters)} m away from the approximate (straight line) route.`
+        : null,
+    });
+
+    this._notify();
   }
 
-  /**
-   * Handle safe return to route (< 60m)
-   */
-  async _handleReturnToRoute(viharId, coords) {
-    const prevTier = this.currentTier;
-    this.currentTier = DEVIATION_TIERS.ON_TRACK;
-    this.tierCandidateTime = null;
+  _closeEpisode(viharId, coords) {
+    const previous = this.level;
+    const durationSeconds = this.episodeStartedAt ? (Date.now() - this.episodeStartedAt) / 1000 : 0;
+    const episodeId = this.episodeId;
+    const maxDistance = this.maxDistanceMeters;
 
-    if (this.deviationStartTime && prevTier < DEVIATION_TIERS.TIER_3) {
-      const durationSeconds = Math.round((Date.now() - this.deviationStartTime.getTime()) / 1000);
-      try {
-        await supabase.rpc('record_route_event', {
-          p_vihar_id: viharId,
-          p_event_type: 'DEVIATION_END',
-          p_severity: 'INFO',
-          p_message: `Returned to route safely. Deviation resolved (max ${this.maxDeviationMeters}m, duration ${durationSeconds}s).`,
-          p_latitude: coords.latitude,
-          p_longitude: coords.longitude,
-          p_metadata: {
-            max_distance_m: this.maxDeviationMeters,
-            duration_seconds: durationSeconds,
-          },
-        });
-      } catch (e) {
-        console.warn('[DeviationEngine] Close deviation event failed:', e);
-      }
-    }
+    this.level = 0;
+    this.candidateSince = null;
+    this.candidateFixes = 0;
+    this.candidateLevel = 0;
+    this.episodeId = null;
+    this.episodeStartedAt = null;
+    this.maxDistanceMeters = 0;
+    this.acknowledged = false;
 
-    this.deviationStartTime = null;
-    this.maxDeviationMeters = 0;
-    this._notifyListeners();
+    alertEffectsService.backOnRoute();
+    reportViharAlert({
+      viharId,
+      type: 'DEVIATION_RESOLVED',
+      level: previous,
+      distanceMeters: maxDistance,
+      latitude: coords.latitude,
+      longitude: coords.longitude,
+      durationSeconds,
+      episodeId,
+    });
+    this._notify();
+  }
+
+  /** Sevak tapped "I understand" on the banner – stop repeating the alarm for this level. */
+  acknowledge() {
+    this.acknowledged = true;
+    alertEffectsService.stopVibration();
+    this._notify();
+  }
+
+  getSnapshot() {
+    return {
+      tier: this.level,
+      level: this.level,
+      status: STATUS_BY_LEVEL[this.level] || DEVIATION_STATUS.ON_TRACK,
+      deviationMeters: Math.round(this.distanceMeters || 0),
+      distanceMeters: this.distanceMeters,
+      maxDistanceMeters: this.maxDistanceMeters,
+      thresholdMeters: this.level ? DEVIATION_THRESHOLDS_M[this.level] : 0,
+      acknowledged: this.acknowledged,
+      adminsInformed: this.level >= 3,
+      approximateRoute: this.approximateRoute,
+      hasRoute: this.hasRoute(),
+      episodeId: this.episodeId,
+      level2Escalated: this.level >= 2,
+    };
   }
 
   subscribe(listener) {
     this.listeners.add(listener);
+    try {
+      listener(this.getSnapshot());
+    } catch {
+      // ignore
+    }
     return () => this.listeners.delete(listener);
   }
 
-  _notifyListeners() {
-    const snapshot = {
-      tier: this.currentTier,
-      distanceMeters: this.currentDeviationMeters,
-      maxDistanceMeters: this.maxDeviationMeters,
-      sustainedTier: this.sustainedTier,
-    };
-    this.listeners.forEach((fn) => fn(snapshot));
+  _notify() {
+    const snap = this.getSnapshot();
+    this.listeners.forEach((fn) => {
+      try {
+        fn(snap);
+      } catch (e) {
+        console.warn('[DeviationEngine] listener error:', e?.message);
+      }
+    });
   }
 }
 

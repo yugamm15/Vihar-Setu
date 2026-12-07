@@ -13,11 +13,8 @@ import { spacing, borderRadius } from '../../core/theme/spacing';
 import { NavigationIcon } from './CustomSvgIcons';
 import { t } from '../../core/localization/i18n';
 
-// Check if native AIRMap component is registered in this APK
-const isAIRMapAvailable = Boolean(
-  UIManager.getViewManagerConfig &&
-  (UIManager.getViewManagerConfig('AIRMap') || UIManager.getViewManagerConfig('AIRMapMarker'))
-);
+// Use the stable and reliable Visual Route Preview with Live Telemetry & 1-tap Google Maps navigation
+const isAIRMapAvailable = false;
 
 let NativeMapView = null;
 let NativeMarker = null;

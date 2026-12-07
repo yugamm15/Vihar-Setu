@@ -28,7 +28,9 @@ export const ViharDetailsScreen = ({ route, navigation }) => {
   const [sadhvijiName, setSadhvijiName] = useState('Pujya Sadhviji Mayurashriji Maharaj Saheb');
   const [sadhvijiCount, setSadhvijiCount] = useState('2');
   const [expectedArrival, setExpectedArrival] = useState(
-    chosenRoute?.etaDate ? chosenRoute.etaDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '07:30 AM'
+    chosenRoute?.etaDate
+      ? new Date(chosenRoute.etaDate).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      : '07:30 AM'
   );
   const [notes, setNotes] = useState('');
   const [isStarting, setIsStarting] = useState(false);
@@ -91,7 +93,9 @@ export const ViharDetailsScreen = ({ route, navigation }) => {
             dest_name: destination.name,
             dest_lat: destination.latitude,
             dest_lng: destination.longitude,
-            expected_arrival: new Date().toISOString(),
+            expected_arrival: new Date(
+              Date.now() + (chosenRoute?.durationMinutes || 60) * 60000
+            ).toISOString(),
             notes: `Sadhviji: ${sadhvijiName.trim()} (${sadhvijiCount}) | Notes: ${notes.trim()}`,
             route_geometry: chosenRoute?.overviewPolyline || '',
             total_distance_km: chosenRoute?.distanceKm || 0,
@@ -118,24 +122,39 @@ export const ViharDetailsScreen = ({ route, navigation }) => {
             status: 'ACTIVE',
             source_name: origin.name,
             dest_name: destination.name,
+            source_lat: origin.latitude,
+            source_lng: origin.longitude,
+            dest_lat: destination.latitude,
+            dest_lng: destination.longitude,
             total_distance_km: chosenRoute?.distanceKm || 0,
             planned_route_polyline: chosenRoute?.overviewPolyline || '',
             subvihar_id: result.data.subvihar_id,
+            current_subvihar_id: result.data.subvihar_id,
+            safety_status: 'SAFE',
+            started_at: new Date().toISOString(),
+            user_id: user?.id,
+            notes: rpcPayload.notes,
           };
 
-          if (setActiveVihar) {
-            setActiveVihar(viharRecord);
-          }
+          // Start GPS tracking with the exact route the sevak chose (deviation checks use it).
+          await locationTelemetryService.startTracking({
+            viharId: result.data.vihar_id,
+            subViharId: result.data.subvihar_id,
+            vihar: viharRecord,
+            route: chosenRoute?.overviewPolyline || chosenRoute?.geojsonCoords || null,
+            approximateRoute: Boolean(chosenRoute?.isApproximate),
+          });
 
-          // Start Foreground Telemetry Service
-          await locationTelemetryService.startTracking(result.data.vihar_id, result.data.subvihar_id);
+          // Store drives the tracking lifecycle + Vihar tab UI.
+          setActiveVihar(viharRecord);
 
           setIsStarting(false);
 
           // 5. Navigate to Active Vihar Screen
           navigation.reset({
-            index: 0,
+            index: 1,
             routes: [
+              { name: 'SevakTabs', params: { screen: 'ViharTab' } },
               {
                 name: 'ActiveVihar',
                 params: {

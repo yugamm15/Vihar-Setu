@@ -98,7 +98,7 @@ class OfflineSyncService {
 
   /**
    * Enqueue a pending telemetry ping, route event, or hold update
-   * @param {string} type - 'LOCATION_PING' | 'ROUTE_EVENT' | 'HOLD_EVENT' | 'DEVICE_STATUS'
+   * @param {string} type - 'LOCATION_PING' | 'ROUTE_EVENT' | 'HOLD_EVENT' | 'DEVICE_STATUS' | 'VIHAR_ALERT'
    * @param {object} payload - Record payload to insert into Supabase
    */
   async enqueue(type, payload) {
@@ -139,24 +139,50 @@ class OfflineSyncService {
         const routeEvents = [];
         const holdEvents = [];
         const deviceStatuses = [];
+        const viharAlerts = [];
 
         batch.forEach((item) => {
           if (item.type === 'LOCATION_PING') locationPings.push(item.payload);
           else if (item.type === 'ROUTE_EVENT') routeEvents.push(item.payload);
           else if (item.type === 'HOLD_EVENT') holdEvents.push(item.payload);
           else if (item.type === 'DEVICE_STATUS') deviceStatuses.push(item.payload);
+          else if (item.type === 'VIHAR_ALERT') viharAlerts.push(item.payload);
         });
 
-        // 1. Drain Location Pings in batch
+        // 1. Drain Location Pings through the same RPC used online.
+        //    Payloads are in ingest format ({ vihar_id, lat, lng, ... }); the RPC
+        //    authorises each point and silently drops points for ended/deleted vihars,
+        //    so stale points can never deadlock the queue.
         if (locationPings.length > 0) {
-          const { error } = await supabase.from('vihar_locations').insert(locationPings);
+          const { error } = await supabase.rpc('ingest_locations_batch', { p_batch: locationPings });
           if (error) {
             console.warn('[OfflineSync] Location pings batch sync warning:', error);
-            // If foreign key violation (e.g. past test vihar deleted from server), drop orphaned records instead of deadlocking queue
-            if (error.code !== '23503') {
+            // Bad data (22xxx data exception / 23xxx constraint) will never succeed: drop it.
+            // Anything else (network, server, missing RPC) is retried on the next flush.
+            const code = String(error.code || '');
+            const isDataError = code.startsWith('22') || code.startsWith('23');
+            if (!isDataError) {
               break;
             }
           }
+        }
+
+        // 1b. Replay deviation / halt alerts recorded while offline
+        if (viharAlerts.length > 0) {
+          let retryLater = false;
+          for (const alert of viharAlerts) {
+            const { error } = await supabase.rpc('report_vihar_alert', alert);
+            if (error) {
+              const msg = `${error.message || ''}`;
+              const permanent =
+                msg.includes('FORBIDDEN') || msg.includes('INVALID_ARGUMENT') || error.code === '22P02';
+              if (!permanent) {
+                retryLater = true;
+                break;
+              }
+            }
+          }
+          if (retryLater) break;
         }
 
         // 2. Drain Route Events

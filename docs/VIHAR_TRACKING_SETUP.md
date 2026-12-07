@@ -1,0 +1,40 @@
+# Vihar live tracking, route deviation & halt alerts – setup
+
+## 1. Database (Supabase SQL editor, in this order)
+1. `supabase/migrations/20260922_sync_device_status_and_battery.sql`
+2. `supabase/migrations/20260923_route_deviation_and_halt_alerts.sql`
+
+These add `ingest_locations_batch` (live lat/lng storage), `report_vihar_alert` (deviation/halt alerts and admin notifications), the new live-state columns, realtime for `notifications` and `vihar_live_state`, and a trigger that closes the admin radar row when a vihar ends.
+
+## 2. Ola Maps (place search + walking routes)
+Use one of these:
+- **Recommended:** deploy the edge functions and keep the key on the server:
+  ```
+  supabase secrets set OLA_MAPS_API_KEY=<your key>
+  supabase functions deploy maps-search
+  supabase functions deploy maps-route
+  ```
+- **Quick test:** put the key in `src/core/config/localKeys.js` → `OLA_MAPS_API_KEY`. This file is git-ignored, and `npm install` creates it from `localKeys.example.js`. Never put the key in `env.js`, which is committed.
+
+If neither is set, search still finds the built-in upashrays, but routes are approximate straight lines. With an approximate route, only the 500 m alert is used.
+
+## 3. Android build
+The maps now use MapLibre with OpenStreetMap tiles, so no Google key is needed. Rebuild the app once, because native modules and the manifest changed:
+```
+npx react-native run-android
+```
+
+## How it works
+| Event | Sevak phone | Server / admins |
+|---|---|---|
+| ≥ 50 m off route (8 s, 2 GPS fixes) | "Wrong direction" notification, vibration, voice, banner | route event logged |
+| ≥ 100 m | louder alarm and a full-screen warning that repeats every minute until acknowledged | route event logged, live radar shows level 2 |
+| ≥ 500 m | critical alarm | **area Vihar Admin + all Super Admins notified** |
+| back within 35 m | "Back on route" | episode closed (admins told if it was a 500 m alert) |
+| no movement > 30 m for 5 min, no hold | "Are you safe?" screen + alarm notification | area Vihar Admin notified |
+| no answer within 2 min (or "I need help") | – | **Admin + Super Admins notified (critical)** |
+
+- Live position is sent every 15 s, and at least once a minute while standing still. It goes to `vihar_locations` (history) and `vihar_live_state` (radar). The admin and super-admin Live Radar shows it in realtime, along with the deviation level and halt time.
+- Starting a hold pauses deviation and halt alarms.
+- Offline: alerts and points are queued and sent when the network returns.
+- Logic test: `npx jest __tests__/viharSafetyEngine.test.js`

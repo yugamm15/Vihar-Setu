@@ -63,14 +63,17 @@ export const AdminDashboardScreen = ({ navigation }) => {
       if (dbVihars && dbVihars.length > 0) {
         const formatted = dbVihars.map((v) => {
           const activeHold = v.vihar_holds?.find((h) => h.status === 'ACTIVE');
+          const live = Array.isArray(v.vihar_live_state) ? v.vihar_live_state[0] : v.vihar_live_state;
+          const batteryStr = live?.battery != null ? `${live.battery}%` : '—';
+          const speedStr = activeHold ? '0.0 km/h (Hold)' : (live?.speed != null ? `${Number(live.speed).toFixed(1)} km/h` : '4.0 km/h');
           return {
             id: v.id,
             sangha: v.title || 'Pujya Sadhviji Maharaj Saheb',
             source: v.source_name || 'Starting Upashray',
             destination: v.dest_name || 'Designated Upashray',
             leadSevak: v.profiles?.full_name || 'Active Volunteer',
-            battery: '92%',
-            speed: activeHold ? '0.0 km/h (Hold)' : '4.0 km/h',
+            battery: batteryStr,
+            speed: speedStr,
             status: activeHold ? SAFETY_STATUS.HOLD : (v.safety_status || SAFETY_STATUS.SAFE),
           };
         });

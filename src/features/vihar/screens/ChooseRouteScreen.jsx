@@ -11,7 +11,7 @@ import {
   PermissionsAndroid,
   Alert,
 } from 'react-native';
-import MapView, { Marker, Polyline, PROVIDER_DEFAULT } from 'react-native-maps';
+import { ViharMap } from '../../../shared/components/ViharMap';
 import Geolocation from 'react-native-geolocation-service';
 import { colors } from '../../../core/theme/colors';
 import { typography } from '../../../core/theme/typography';
@@ -152,32 +152,59 @@ export const ChooseRouteScreen = ({ navigation }) => {
     );
   };
 
-  // 2. Search Places Handler
-  const handleSearch = async (text) => {
+  // 2. Search Places Handler (debounced, ignores out-of-order responses)
+  const searchTimerRef = useRef(null);
+  const searchSeqRef = useRef(0);
+  const routeSeqRef = useRef(0);
+  const [routeNotice, setRouteNotice] = useState(null);
+
+  useEffect(() => () => searchTimerRef.current && clearTimeout(searchTimerRef.current), []);
+
+  const handleSearch = (text) => {
     setSearchQuery(text);
+    if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
     if (!text.trim()) {
+      searchSeqRef.current += 1;
       setSearchResults([]);
+      setIsSearching(false);
       return;
     }
     setIsSearching(true);
-    const { data } = await olaMapsService.searchPlaces(
-      text,
-      currentPosition?.latitude,
-      currentPosition?.longitude
-    );
-    setSearchResults(data || []);
-    setIsSearching(false);
+    searchTimerRef.current = setTimeout(async () => {
+      const seq = ++searchSeqRef.current;
+      const { data } = await olaMapsService.searchPlaces(
+        text,
+        currentPosition?.latitude,
+        currentPosition?.longitude
+      );
+      if (seq !== searchSeqRef.current) return;
+      setSearchResults(data || []);
+      setIsSearching(false);
+    }, 350);
   };
 
-  const selectPlace = (place) => {
-    const selected = {
-      name: place.name,
-      address: place.description,
-      latitude: place.latitude,
-      longitude: place.longitude,
-    };
+  const selectPlace = async (place) => {
+    const picker = activePicker;
+    let latitude = place.latitude;
+    let longitude = place.longitude;
+    let address = place.description;
 
-    if (activePicker === 'origin') {
+    // Ola autocomplete results may only carry a placeId – resolve coordinates first.
+    if (latitude == null || longitude == null) {
+      setIsSearching(true);
+      const details = await olaMapsService.getPlaceDetails(place);
+      setIsSearching(false);
+      if (!details || details.latitude == null) {
+        Alert.alert('Location unavailable', 'Could not get coordinates for this place. Please choose another result or drop a pin.');
+        return;
+      }
+      latitude = details.latitude;
+      longitude = details.longitude;
+      address = details.address || address;
+    }
+
+    const selected = { name: place.name, address, latitude: Number(latitude), longitude: Number(longitude) };
+    if (picker === 'origin') {
       setOrigin(selected);
     } else {
       setDestination(selected);
@@ -186,16 +213,6 @@ export const ChooseRouteScreen = ({ navigation }) => {
     setActivePicker(null);
     setSearchQuery('');
     setSearchResults([]);
-
-    // Pan map to selected place
-    if (mapRef.current && place.latitude && place.longitude) {
-      mapRef.current.animateToRegion({
-        latitude: place.latitude,
-        longitude: place.longitude,
-        latitudeDelta: 0.02,
-        longitudeDelta: 0.02,
-      });
-    }
   };
 
   // 3. Fetch Walking Route when Origin & Destination are set
@@ -207,29 +224,36 @@ export const ChooseRouteScreen = ({ navigation }) => {
 
   const fetchRoute = async () => {
     if (!origin || !destination) return;
+    const seq = ++routeSeqRef.current;
     setIsRouting(true);
+    setRouteNotice(null);
 
-    const { data, error } = await olaMapsService.getWalkingRoute(origin, destination);
-    if (data && data.length > 0) {
-      setRoutes(data);
-      setSelectedRouteIndex(0);
+    const { data, error, source } = await olaMapsService.getWalkingRoute(origin, destination);
+    if (seq !== routeSeqRef.current) return;
+    setIsRouting(false);
 
-      // Fit map to route bounds
-      const selected = data[0];
-      if (mapRef.current && selected.coordinates.length > 0) {
-        mapRef.current.fitToCoordinates(selected.coordinates, {
-          edgePadding: { top: 120, right: 40, bottom: 280, left: 40 },
-          animated: true,
-        });
-      }
+    if (!data || data.length === 0) {
+      setRoutes([]);
+      Alert.alert('Route not found', error?.message || 'Could not find a walking route. Try different places.');
+      return;
+    }
 
-      // Fetch Weather for route midpoint
-      const midIdx = Math.floor(selected.coordinates.length / 2);
-      const midPoint = selected.coordinates[midIdx] || origin;
-      olaMapsService.getWeatherSummary(midPoint.latitude, midPoint.longitude).then((weather) => {
+    setRoutes(data);
+    setSelectedRouteIndex(0);
+    setRouteNotice(
+      source === 'FALLBACK' || data[0].isApproximate
+        ? 'Ola Maps route unavailable (no internet or API key) – showing an approximate straight-line route. Only the 500 m deviation alert will be used.'
+        : null
+    );
+
+    const selected = data[0];
+    const midIdx = Math.floor(selected.coordinates.length / 2);
+    const midPoint = selected.coordinates[midIdx] || origin;
+    olaMapsService
+      .getWeatherSummary(midPoint.latitude, midPoint.longitude)
+      .then((weather) => {
+        if (!weather || seq !== routeSeqRef.current) return;
         setWeatherData(weather);
-
-        // Generate AI Vihar Briefing
         const briefingOutput = AiOrchestrator.generateBriefing({
           navContext: {
             routeProgressMeters: 0,
@@ -245,10 +269,8 @@ export const ChooseRouteScreen = ({ navigation }) => {
           },
         });
         setBriefing(briefingOutput);
-      });
-    }
-
-    setIsRouting(false);
+      })
+      .catch((e) => console.warn('[ChooseRoute] weather failed:', e?.message));
   };
 
   const handleUseMyLocation = () => {
@@ -265,18 +287,25 @@ export const ChooseRouteScreen = ({ navigation }) => {
     }
   };
 
-  const handleConfirmPinDrop = () => {
-    const selected = {
-      name: `Pinned Location (${centerCoords.latitude.toFixed(4)}, ${centerCoords.longitude.toFixed(4)})`,
-      latitude: centerCoords.latitude,
-      longitude: centerCoords.longitude,
-    };
-    if (pinDropTarget === 'origin') {
+  const handleConfirmPinDrop = async () => {
+    const { latitude, longitude } = centerCoords;
+    const target = pinDropTarget;
+    setIsPinDropMode(false);
+    let name = `Pinned Location (${latitude.toFixed(4)}, ${longitude.toFixed(4)})`;
+    let address;
+    try {
+      const res = await olaMapsService.reverseGeocode(latitude, longitude);
+      if (res?.name) name = res.name;
+      address = res?.address;
+    } catch {
+      // keep coordinate label
+    }
+    const selected = { name, address, latitude, longitude };
+    if (target === 'origin') {
       setOrigin(selected);
     } else {
       setDestination(selected);
     }
-    setIsPinDropMode(false);
   };
 
   const handleNextToDetails = () => {
@@ -298,51 +327,20 @@ export const ChooseRouteScreen = ({ navigation }) => {
 
   return (
     <View style={styles.container}>
-      {/* Full-Screen Interactive Map */}
-      <MapView
-        ref={mapRef}
-        style={StyleSheet.absoluteFillObject}
-        provider={PROVIDER_DEFAULT}
-        initialRegion={DEFAULT_CENTER}
-        showsUserLocation={true}
-        showsMyLocationButton={false}
-        onRegionChangeComplete={(region) => {
-          setCenterCoords({
-            latitude: region.latitude,
-            longitude: region.longitude,
-          });
+      {/* Full-Screen Interactive Map (MapLibre; Ola Maps data for search & routes) */}
+      <ViharMap
+        style={[StyleSheet.absoluteFillObject, { borderRadius: 0 }]}
+        height="100%"
+        routes={routes.map((r, idx) => ({ ...r, id: r.id || `r${idx}` }))}
+        selectedRouteId={routes[selectedRouteIndex] ? routes[selectedRouteIndex].id || `r${selectedRouteIndex}` : null}
+        livePosition={currentPosition}
+        source={origin}
+        destination={destination}
+        onRegionChange={(center) => setCenterCoords((prev) => ({ ...prev, ...center }))}
+        onPress={(coord) => {
+          if (isPinDropMode) setCenterCoords((prev) => ({ ...prev, ...coord }));
         }}
-      >
-        {/* Origin Marker */}
-        {origin && (
-          <Marker
-            coordinate={{ latitude: origin.latitude, longitude: origin.longitude }}
-            title="Start Point"
-            pinColor={colors.statusSafe}
-          />
-        )}
-
-        {/* Destination Marker */}
-        {destination && (
-          <Marker
-            coordinate={{ latitude: destination.latitude, longitude: destination.longitude }}
-            title="Destination"
-            pinColor={colors.deepMaroon}
-          />
-        )}
-
-        {/* Walking Route Polylines */}
-        {routes.map((r, idx) => (
-          <Polyline
-            key={r.id || idx}
-            coordinates={r.coordinates}
-            strokeColor={idx === selectedRouteIndex ? colors.saffron : '#BCAAA4'}
-            strokeWidth={idx === selectedRouteIndex ? 5 : 3}
-            tappable
-            onPress={() => setSelectedRouteIndex(idx)}
-          />
-        ))}
-      </MapView>
+      />
 
       {/* Crosshair for Pin Drop Mode */}
       {isPinDropMode && (
@@ -353,6 +351,13 @@ export const ChooseRouteScreen = ({ navigation }) => {
 
       {/* Top Floating Controls */}
       <View style={styles.topContainer}>
+        {isRouting && (
+          <View style={[styles.locatingBanner, shadows.subtle]}>
+            <ActivityIndicator size="small" color={colors.saffron} />
+            <Text style={styles.locatingText}>Finding best walking routes (Ola Maps)...</Text>
+          </View>
+        )}
+
         {/* Finding GPS Banner */}
         {isLocating && (
           <View style={[styles.locatingBanner, shadows.subtle]}>
@@ -501,7 +506,7 @@ export const ChooseRouteScreen = ({ navigation }) => {
             <View>
               <Text style={styles.routeDistance}>{currentRoute.distanceKm} km</Text>
               <Text style={styles.routeDuration}>
-                ~{currentRoute.durationMinutes} mins · ETA {currentRoute.etaDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                ~{currentRoute.durationMinutes} mins · ETA {new Date(currentRoute.etaDate).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
               </Text>
             </View>
 
@@ -530,6 +535,12 @@ export const ChooseRouteScreen = ({ navigation }) => {
               </View>
             )}
           </View>
+
+          {routeNotice ? (
+            <View style={styles.highwayWarningBox}>
+              <Text style={styles.highwayWarningText}>{routeNotice}</Text>
+            </View>
+          ) : null}
 
           {/* Mandatory Safety Note */}
           <View style={styles.highwayWarningBox}>

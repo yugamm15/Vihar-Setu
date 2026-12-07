@@ -12,6 +12,7 @@ yarn-error.log*
 *.keystore
 !android/app/debug.keystore
 google-services.json
+src/core/config/localKeys.js
 
 
 # Large Zips & Binaries

@@ -6,7 +6,7 @@
 
 ### *Sacred Sadhviji Vihar Safety, Real-Time Telemetry & Emergency Escalation Platform*
 
-[![React Native](https://img.shields.io/badge/React_Native-0.74.1-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://reactnative.dev)
+[![React Native](https://img.shields.io/badge/React_Native-0.77.3-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://reactnative.dev)
 [![Supabase](https://img.shields.io/badge/Supabase-PostgreSQL%20RLS-3ECF8E?style=for-the-badge&logo=supabase&logoColor=white)](https://supabase.com)
 [![Firebase Auth](https://img.shields.io/badge/Firebase-SMS%20Auth-FFCA28?style=for-the-badge&logo=firebase&logoColor=black)](https://firebase.google.com)
 [![Android](https://img.shields.io/badge/Platform-Android%20SDK%2035-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://developer.android.com)
@@ -106,7 +106,7 @@ The backend is powered by 10 normalized PostgreSQL tables protected by **Row Lev
 
 ## 🛠️ Technology Stack
 
-- **Framework**: [React Native 0.74.1](https://reactnative.dev/)
+- **Framework**: [React Native 0.77.3](https://reactnative.dev/)
 - **State Management**: [Zustand](https://github.com/pmndrs/zustand)
 - **Local Storage**: [AsyncStorage](https://react-native-async-storage.github.io/async-storage/)
 - **Navigation**: [React Navigation (Native Stack + Bottom Tabs)](https://reactnavigation.org/)

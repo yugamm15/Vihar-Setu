@@ -295,7 +295,7 @@ export const viharService = {
     try {
       const { data, error } = await supabase
         .from('vihars')
-        .select('*, profiles:user_id(full_name, phone, emergency_contact_phone, city, area), vihar_subsessions(id, sub_vihar_number, title, status), vihar_holds(id, reason, location_name, status, hold_start)')
+        .select('*, profiles:user_id(full_name, phone, emergency_contact_phone, city, area), vihar_subsessions(id, sub_vihar_number, title, status), vihar_holds(id, reason, location_name, status, hold_start), vihar_live_state(battery, speed, network, lat, lng)')
         .eq('status', 'ACTIVE')
         .order('started_at', { ascending: false });
 
