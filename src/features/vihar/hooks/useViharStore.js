@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { viharService } from '../services/viharService';
 import { storage } from '../../../core/storage/asyncStorage';
+import { getFreshFix, checkGate, describeStartGateFailure, cleanServerError } from '../services/gpsGate';
 
 export const useViharStore = create((set, get) => ({
   activeVihar: null, // null when no vihar is running (idle state)
@@ -36,21 +37,60 @@ export const useViharStore = create((set, get) => ({
    */
   startImmediateVihar: async (userId, payload) => {
     set({ isLoading: true, error: null });
-    const { data, error } = await viharService.createVihar(userId, {
-      ...payload,
-      status: 'ACTIVE',
-    });
-
-    if (error || !data) {
-      set({
-        isLoading: false,
-        error: error?.message || 'Failed to start Vihar. Please try again.',
-      });
+    const fail = (message) => {
+      set({ isLoading: false, error: message });
       return false;
+    };
+
+    // 100 m start rule: the phone must be at the starting point.
+    let fix;
+    try {
+      fix = await getFreshFix();
+    } catch (e) {
+      return fail(e.message);
+    }
+    const gate = checkGate(fix, payload.source_lat, payload.source_lng);
+    if (!gate.within) return fail(describeStartGateFailure(gate, fix));
+
+    const clientUuid = 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+      const r = (Math.random() * 16) | 0;
+      return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
+    });
+    const durationMins = payload.estimated_duration_mins || 60;
+    const { data: started, error } = await viharService.startViharRPC({
+      client_uuid: clientUuid,
+      source_name: payload.source_name,
+      source_lat: payload.source_lat,
+      source_lng: payload.source_lng,
+      dest_name: payload.dest_name,
+      dest_lat: payload.dest_lat,
+      dest_lng: payload.dest_lng,
+      expected_arrival: new Date(Date.now() + durationMins * 60000).toISOString(),
+      notes: payload.notes || '',
+      route_geometry: payload.planned_route_polyline || '',
+      total_distance_km: payload.total_distance_km || 0,
+      estimated_duration_mins: durationMins,
+      participant_ids: [],
+      device_lat: fix.latitude,
+      device_lng: fix.longitude,
+      accuracy: fix.accuracy,
+      fix_time: fix.fixTime,
+      is_mock: fix.isMock,
+    });
+    if (error || !started?.vihar_id) {
+      return fail(cleanServerError(error, 'Failed to start Vihar. Please try again.'));
     }
 
+    const { data } = await viharService.getActiveVihar(userId);
     set({
-      activeVihar: data,
+      activeVihar: data || {
+        ...payload,
+        id: started.vihar_id,
+        user_id: userId,
+        status: 'ACTIVE',
+        safety_status: 'SAFE',
+        started_at: started.started_at || new Date().toISOString(),
+      },
       isLoading: false,
       error: null,
     });
@@ -113,12 +153,29 @@ export const useViharStore = create((set, get) => ({
    * Start a Scheduled Vihar
    */
   startScheduled: async (viharId) => {
-    set({ isLoading: true });
-    const { data, error } = await viharService.startScheduledVihar(viharId);
+    set({ isLoading: true, error: null });
+    const fail = (message) => {
+      set({ isLoading: false, error: message });
+      return false;
+    };
+
+    // 100 m start rule: the phone must be at the starting point.
+    const scheduled = get().scheduledVihars.find((v) => v.id === viharId);
+    let fix;
+    try {
+      fix = await getFreshFix();
+    } catch (e) {
+      return fail(e.message);
+    }
+    if (scheduled) {
+      const gate = checkGate(fix, scheduled.source_lat, scheduled.source_lng);
+      if (!gate.within) return fail(describeStartGateFailure(gate, fix));
+    }
+
+    const { data, error } = await viharService.startScheduledVihar(viharId, fix);
 
     if (error || !data) {
-      set({ isLoading: false });
-      return false;
+      return fail(cleanServerError(error, 'Failed to start the scheduled Vihar.'));
     }
 
     const filtered = get().scheduledVihars.filter((v) => v.id !== viharId);
@@ -134,12 +191,13 @@ export const useViharStore = create((set, get) => ({
    * Complete Active Vihar
    */
   completeActiveVihar: async (viharId, stats) => {
-    set({ isLoading: true });
+    set({ isLoading: true, error: null });
     const { data, error } = await viharService.completeVihar(viharId, stats);
     if (error || !data) {
       set({
         isLoading: false,
-        error: error?.message || 'Failed to complete Vihar. Please try again.',
+        error: cleanServerError(error, 'Failed to complete Vihar. Please try again.'),
+        endReasonRequired: /REASON_REQUIRED/.test(error?.message || ''),
       });
       return false;
     }
@@ -148,6 +206,7 @@ export const useViharStore = create((set, get) => ({
       activeVihar: null,
       isLoading: false,
       error: null,
+      endReasonRequired: false,
     });
     return true;
   },

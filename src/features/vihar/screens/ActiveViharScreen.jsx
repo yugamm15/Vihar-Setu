@@ -10,6 +10,7 @@ import {
   Platform,
   StatusBar,
 } from 'react-native';
+import { EndViharDialog } from '../components/EndViharDialog';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ViharMap } from '../../../shared/components/ViharMap';
 import { ArrowLeftIcon } from '../../../shared/components/CustomSvgIcons';
@@ -30,7 +31,6 @@ export const ActiveViharScreen = ({ route, navigation }) => {
   const insets = useSafeAreaInsets();
   const { route: chosenRoute, weatherData } = route.params || {};
   const storeVihar = useViharStore((s) => s.activeVihar);
-  const completeActiveVihar = useViharStore((s) => s.completeActiveVihar);
   const triggerEmergency = useViharStore((s) => s.triggerEmergency);
   const user = useAuthStore((s) => s.user);
   const vihar = storeVihar || route.params?.vihar || null;
@@ -136,39 +136,32 @@ export const ActiveViharScreen = ({ route, navigation }) => {
     }
   }, [storeVihar]);
 
-  const handleEndVihar = () => {
-    Alert.alert(
-      'Complete Vihar Seva',
-      'Have all Poojya Sadhviji Bhagwants and Sevikas safely reached the destination Upashray?',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Confirm & Complete',
-          style: 'default',
-          onPress: async () => {
-            setIsEnding(true);
-            const walkedKm = Math.max(
-              0,
-              ((chosenRoute?.distanceKm || vihar?.total_distance_km || 0) * 1000 - remainingMeters) / 1000
-            );
-            const ok = vihar?.id
-              ? await completeActiveVihar(vihar.id, {
-                total_distance_km: Number((walkedKm || chosenRoute?.distanceKm || 0).toFixed(2)),
-              })
-              : true;
-            if (!ok) {
-              setIsEnding(false);
-              Alert.alert('Could not complete', 'Please check your internet connection and try again.');
-              return;
-            }
-            // Store activeVihar is now null → useViharTrackingLifecycle stops GPS tracking.
-            await locationTelemetryService.stopTracking();
-            Alert.alert('Jai Jinendra', 'Vihar Seva completed successfully. Punyanumodna!');
-            navigation.reset({ index: 0, routes: [{ name: 'SevakTabs' }] });
-          },
-        },
-      ]
+  const [endDialogVisible, setEndDialogVisible] = useState(false);
+  const walkedKmForEnd = () => {
+    const walkedKm = Math.max(
+      0,
+      ((chosenRoute?.distanceKm || vihar?.total_distance_km || 0) * 1000 - remainingMeters) / 1000
     );
+    return Number((walkedKm || chosenRoute?.distanceKm || 0).toFixed(2));
+  };
+
+  const handleEndVihar = () => {
+    if (!vihar?.id) return;
+    setEndDialogVisible(true);
+  };
+
+  const handleViharEnded = async ({ endedOutside }) => {
+    setIsEnding(true);
+    setEndDialogVisible(false);
+    // Store activeVihar is now null → useViharTrackingLifecycle stops GPS tracking.
+    await locationTelemetryService.stopTracking();
+    Alert.alert(
+      'Jai Jinendra',
+      endedOutside
+        ? 'Vihar ended. Your reason has been sent to the Vihar Admin.'
+        : 'Vihar Seva completed successfully. Punyanumodna!'
+    );
+    navigation.reset({ index: 0, routes: [{ name: 'SevakTabs' }] });
   };
 
   const handleManualSOS = () => {
@@ -347,6 +340,13 @@ export const ActiveViharScreen = ({ route, navigation }) => {
         </View>
       </View>
 
+      <EndViharDialog
+        visible={endDialogVisible}
+        vihar={vihar}
+        totalDistanceKm={endDialogVisible ? walkedKmForEnd() : undefined}
+        onCancel={() => setEndDialogVisible(false)}
+        onEnded={handleViharEnded}
+      />
     </View>
   );
 };

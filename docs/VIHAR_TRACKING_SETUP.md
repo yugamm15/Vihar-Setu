@@ -3,6 +3,8 @@
 ## 1. Database (Supabase SQL editor, in this order)
 1. `supabase/migrations/20260922_sync_device_status_and_battery.sql`
 2. `supabase/migrations/20260923_route_deviation_and_halt_alerts.sql`
+3. `supabase/migrations/20260924_start_vihar_rpc_fix.sql`: creates `start_vihar` (the "Start Vihar Seva" button). Don't run the old `20260920` file.
+4. `supabase/migrations/20260925_vihar_start_end_100m_gate.sql`: 100 m rule. A Vihar (new or scheduled) starts only within 100 m of its starting point. Ending within 100 m of the destination is normal; ending farther away needs a written reason, which is sent to the area Vihar Admin and Super Admins (stored in `vihars.end_reason`).
 
 These add `ingest_locations_batch` (live lat/lng storage), `report_vihar_alert` (deviation/halt alerts and admin notifications), the new live-state columns, realtime for `notifications` and `vihar_live_state`, and a trigger that closes the admin radar row when a vihar ends.
 

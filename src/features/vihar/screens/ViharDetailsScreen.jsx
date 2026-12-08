@@ -16,7 +16,7 @@ import { colors } from '../../../core/theme/colors';
 import { typography } from '../../../core/theme/typography';
 import { borderRadius, spacing, shadows } from '../../../core/theme/spacing';
 import { AppHeader } from '../../../shared/components/AppHeader';
-import { calculateDistanceMeters } from '../../../core/geo/geoUtils';
+import { checkGate, describeStartGateFailure, cleanServerError } from '../services/gpsGate';
 import { viharService } from '../services/viharService';
 import { locationTelemetryService } from '../services/locationTelemetryService';
 import { StartGateDialog } from '../components/StartGateDialog';
@@ -64,20 +64,20 @@ export const ViharDetailsScreen = ({ route, navigation }) => {
           return;
         }
 
-        // 2. Start Gate Proximity Verification
-        const rawDist = calculateDistanceMeters(
-          latitude,
-          longitude,
-          origin.latitude,
-          origin.longitude
+        // 2. Start gate: the phone itself must be within 100 m of the starting point.
+        const gate = checkGate(
+          { latitude, longitude, accuracy, isMock },
+          origin?.latitude,
+          origin?.longitude
         );
-        const effectiveDist = Math.max(0, rawDist - Math.min(accuracy || 0, 50));
-
-        // Threshold: 100 meters
-        if (effectiveDist > 100 || (accuracy && accuracy > 50)) {
+        if (!gate.within) {
           setIsStarting(false);
-          setGateDistanceMeters(rawDist);
-          setGateDialogVisible(true);
+          if (gate.reason === 'TOO_FAR') {
+            setGateDistanceMeters(gate.distanceMeters);
+            setGateDialogVisible(true);
+          } else {
+            Alert.alert('Cannot Start Vihar', describeStartGateFailure(gate, { accuracy }));
+          }
           return;
         }
 
@@ -116,7 +116,7 @@ export const ViharDetailsScreen = ({ route, navigation }) => {
 
           if (result.error) {
             setIsStarting(false);
-            Alert.alert('Start Vihar Failed', result.error.message || 'Could not start Vihar.');
+            Alert.alert('Start Vihar Failed', cleanServerError(result.error, 'Could not start Vihar.'));
             return;
           }
 

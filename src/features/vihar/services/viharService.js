@@ -210,76 +210,58 @@ export const viharService = {
   },
 
   /**
-   * Transition a Scheduled Vihar to ACTIVE
+   * Transition a Scheduled Vihar to ACTIVE (database checks the 100 m start rule).
+   * fix = { latitude, longitude, accuracy, fixTime, isMock }
    */
-  async startScheduledVihar(viharId) {
+  async startScheduledVihar(viharId, fix) {
     try {
-      const { data, error } = await supabase
-        .from('vihars')
-        .update({
-          status: 'ACTIVE',
-          started_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', viharId)
-        .select()
-        .single();
-
+      const { data, error } = await supabase.rpc('start_scheduled_vihar', {
+        p_vihar_id: viharId,
+        p_device_lat: fix?.latitude ?? null,
+        p_device_lng: fix?.longitude ?? null,
+        p_accuracy: fix?.accuracy ?? null,
+        p_fix_time: fix?.fixTime ?? null,
+        p_is_mock: Boolean(fix?.isMock),
+      });
       if (error) throw error;
-      return { data, error: null };
+
+      const { data: vihar, error: readError } = await supabase
+        .from('vihars')
+        .select('*')
+        .eq('id', viharId)
+        .single();
+      if (readError) throw readError;
+      return { data: { ...vihar, subvihar_id: data?.subvihar_id || null }, error: null };
     } catch (e) {
-      console.warn('[ViharService] startScheduledVihar error:', e);
+      console.warn('[ViharService] startScheduledVihar error:', e?.message || e);
       return { data: null, error: e };
     }
   },
 
   /**
-   * Complete Active Vihar
+   * End the Active Vihar (database checks the 100 m destination rule).
+   * completionData = { fix, reason, total_distance_km }
+   * Outside 100 m (or without a good GPS fix) a reason is required, else error REASON_REQUIRED.
    */
   async completeVihar(viharId, completionData = {}) {
     try {
       if (!viharId) throw new Error('Vihar ID is required to complete the Vihar');
-      const now = new Date().toISOString();
-
-      // Close dependent safety state before completing the parent journey.
-      const { error: holdError } = await supabase
-        .from('vihar_holds')
-        .update({
-          status: 'COMPLETED',
-          hold_end: now,
-        })
-        .eq('vihar_id', viharId)
-        .eq('status', 'ACTIVE');
-      if (holdError) throw holdError;
-
-      const { error: subViharError } = await supabase
-        .from('vihar_subsessions')
-        .update({
-          status: 'COMPLETED',
-          completed_at: now,
-          updated_at: now,
-        })
-        .eq('vihar_id', viharId)
-        .eq('status', 'ACTIVE');
-      if (subViharError) throw subViharError;
-
-      const { data, error } = await supabase
-        .from('vihars')
-        .update({
-          status: 'COMPLETED',
-          completed_at: now,
-          safety_status: 'SAFE',
-          total_distance_km: completionData.total_distance_km || 4.8,
-          updated_at: now,
-        })
-        .eq('id', viharId)
-        .select()
-        .single();
-
+      const fix = completionData.fix || null;
+      const km = Number(completionData.total_distance_km);
+      const { data, error } = await supabase.rpc('end_vihar', {
+        p_vihar_id: viharId,
+        p_device_lat: fix?.latitude ?? null,
+        p_device_lng: fix?.longitude ?? null,
+        p_accuracy: fix?.accuracy ?? null,
+        p_fix_time: fix?.fixTime ?? null,
+        p_is_mock: Boolean(fix?.isMock),
+        p_reason: completionData.reason ? String(completionData.reason).trim() : null,
+        p_total_distance_km: Number.isFinite(km) && km > 0 ? km : null,
+      });
       if (error) throw error;
       return { data, error: null };
     } catch (e) {
-      console.warn('[ViharService] completeVihar error:', e);
+      console.warn('[ViharService] completeVihar error:', e?.message || e);
       return { data: null, error: e };
     }
   },

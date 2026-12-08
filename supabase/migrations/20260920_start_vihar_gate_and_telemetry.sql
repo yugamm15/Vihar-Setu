@@ -1,3 +1,6 @@
+-- !!! SUPERSEDED: do NOT run this file on an existing database.
+-- !!! Its ingest_locations_batch / record_route_event are older than 20260922 / 20260923.
+-- !!! For start_vihar run 20260924_start_vihar_rpc_fix.sql instead.
 -- ==============================================================================
 -- JINAARYA VIHAR SETU — Phase 20: Start Vihar Gate, Telemetry & Advisory Schema
 -- Migration: 20260920_start_vihar_gate_and_telemetry.sql

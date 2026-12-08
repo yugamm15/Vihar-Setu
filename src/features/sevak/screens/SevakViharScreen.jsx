@@ -13,6 +13,7 @@ import {
   Platform,
   Linking,
 } from 'react-native';
+import { EndViharDialog } from '../../vihar/components/EndViharDialog';
 import { ViharMap } from '../../../shared/components/ViharMap';
 import { decodePolylineLatLng } from '../../../core/geo/geoUtils';
 import { colors } from '../../../core/theme/colors';
@@ -121,7 +122,6 @@ export const SevakViharScreen = ({ navigation, route }) => {
     scheduleFutureVihar,
     updateScheduledVihar,
     startScheduled,
-    completeActiveVihar,
     cancelScheduled,
     triggerEmergency,
     disarmEmergency,
@@ -654,32 +654,17 @@ export const SevakViharScreen = ({ navigation, route }) => {
     }
   };
 
-  const handleEndVihar = async () => {
+  const handleViharEnded = ({ endedOutside }) => {
     setEndModalVisible(false);
-    if (activeVihar?.id) {
-      const completed = await completeActiveVihar(activeVihar.id, {
-        total_distance_km: activeVihar.total_distance_km || 4.8,
-      });
-      if (!completed) {
-        const completionError = useViharStore.getState().error;
-        showAlert({
-          type: 'ERROR',
-          title: t('vihar.completion_failed_title'),
-          message: completionError || viharError || t('vihar.completion_failed_message'),
-          confirmText: 'OK',
-          confirmVariant: 'maroon',
-        });
-        return;
-      }
-
-      showAlert({
-        type: 'SUCCESS',
-        title: t('vihar.completion_success_title'),
-        message: t('vihar.completion_success_message'),
-        confirmText: 'Jai Jinendra',
-        confirmVariant: 'saffron',
-      });
-    }
+    showAlert({
+      type: 'SUCCESS',
+      title: t('vihar.completion_success_title'),
+      message: endedOutside
+        ? 'Vihar ended. Your reason has been sent to the Vihar Admin.'
+        : t('vihar.completion_success_message'),
+      confirmText: 'Jai Jinendra',
+      confirmVariant: 'saffron',
+    });
   };
 
   // Phase 20: Hold Handlers
@@ -1631,15 +1616,13 @@ export const SevakViharScreen = ({ navigation, route }) => {
         onCancel={() => setSosModalVisible(false)}
       />
 
-      {/* End Vihar Confirmation Dialog */}
-      <ConfirmationDialog
+      {/* End Vihar: 100 m destination check, reason required when outside */}
+      <EndViharDialog
         visible={endModalVisible}
-        title={t('vihar.end_title')}
-        message={t('vihar.end_message')}
-        confirmText={t('vihar.end_confirm')}
-        cancelText={t('vihar.end_cancel')}
-        onConfirm={handleEndVihar}
+        vihar={activeVihar}
+        totalDistanceKm={activeVihar?.total_distance_km}
         onCancel={() => setEndModalVisible(false)}
+        onEnded={handleViharEnded}
       />
 
       {/* Women Safety Periodic Heartbeat Modal (Dead-Man Check) */}
