@@ -136,17 +136,19 @@ export const viharService = {
    */
   async getActiveVihar(userId) {
     try {
+      const ids = await this.myViharIds(userId);
+      if (!ids.length) return { data: null, error: null };
       const { data, error } = await supabase
         .from('vihars')
         .select('*')
-        .eq('user_id', userId)
+        .in('id', ids)
         .eq('status', 'ACTIVE')
-        .order('created_at', { ascending: false })
+        .order('started_at', { ascending: false })
         .limit(1)
         .maybeSingle();
 
       if (error) throw error;
-      return { data, error: null };
+      return { data: data ? { ...data, is_creator: data.user_id === userId } : null, error: null };
     } catch (e) {
       console.warn('[ViharService] getActiveVihar error:', e);
       return { data: null, error: e };
@@ -158,15 +160,20 @@ export const viharService = {
    */
   async getScheduledVihars(userId) {
     try {
+      const ids = await this.myViharIds(userId);
+      if (!ids.length) return { data: [], error: null };
       const { data, error } = await supabase
         .from('vihars')
         .select('*')
-        .eq('user_id', userId)
+        .in('id', ids)
         .eq('status', 'PLANNED')
         .order('created_at', { ascending: false });
 
       if (error) throw error;
-      return { data: data || [], error: null };
+      return {
+        data: (data || []).map((v) => ({ ...v, is_creator: v.user_id === userId })),
+        error: null,
+      };
     } catch (e) {
       console.warn('[ViharService] getScheduledVihars error:', e);
       return { data: [], error: e };
@@ -292,16 +299,118 @@ export const viharService = {
    */
   async getViharHistory(userId) {
     try {
+      const ids = await this.myViharIds(userId);
+      if (!ids.length) return { data: [], error: null };
       const { data, error } = await supabase
         .from('vihars')
         .select('*')
-        .eq('user_id', userId)
+        .in('id', ids)
         .order('created_at', { ascending: false });
 
       if (error) throw error;
-      return { data: data || [], error: null };
+      return {
+        data: (data || []).map((v) => ({ ...v, is_creator: v.user_id === userId })),
+        error: null,
+      };
     } catch (e) {
       console.warn('[ViharService] getViharHistory error:', e);
+      return { data: [], error: e };
+    }
+  },
+
+  // ---------------------------------------------------------------------------
+  // Group Vihar: one Vihar shared by several sevikas (invitations)
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Ids of every Vihar the sevika belongs to: created by her or joined by invitation.
+   * Falls back to "created by her" if the group-vihar migration is not installed yet.
+   */
+  async myViharIds(userId) {
+    const { data, error } = await supabase.rpc('my_vihar_ids');
+    if (!error && Array.isArray(data)) {
+      return data.map((row) => (typeof row === 'string' ? row : row?.my_vihar_ids || row?.id)).filter(Boolean);
+    }
+    const { data: own } = await supabase.from('vihars').select('id').eq('user_id', userId);
+    return (own || []).map((row) => row.id);
+  },
+
+  /** Check mobile numbers. Each row: { phone, user_id, full_name, area, result: OK|NOT_REGISTERED|NOT_ACTIVE|SELF|INVALID } */
+  async lookupSevaksByPhone(phones) {
+    try {
+      const { data, error } = await supabase.rpc('lookup_sevaks_by_phone', { p_phones: phones });
+      if (error) throw error;
+      return { data: data || [], error: null };
+    } catch (e) {
+      return { data: [], error: e };
+    }
+  },
+
+  /** Send invitations. data.results: [{ phone, full_name, result: INVITED|ALREADY_INVITED|ALREADY_MEMBER|... }] */
+  async inviteSevaks(viharId, phones) {
+    try {
+      const { data, error } = await supabase.rpc('invite_vihar_sevaks', {
+        p_vihar_id: viharId,
+        p_phones: phones,
+      });
+      if (error) throw error;
+      return { data, error: null };
+    } catch (e) {
+      console.warn('[ViharService] inviteSevaks error:', e?.message || e);
+      return { data: null, error: e };
+    }
+  },
+
+  async getMyInvitations() {
+    try {
+      const { data, error } = await supabase.rpc('get_my_vihar_invitations');
+      if (error) throw error;
+      return { data: data || [], error: null };
+    } catch (e) {
+      return { data: [], error: e };
+    }
+  },
+
+  async respondToInvitation(invitationId, accept) {
+    try {
+      const { data, error } = await supabase.rpc('respond_vihar_invitation', {
+        p_invitation_id: invitationId,
+        p_accept: Boolean(accept),
+      });
+      if (error) throw error;
+      return { data, error: null };
+    } catch (e) {
+      return { data: null, error: e };
+    }
+  },
+
+  async cancelInvitation(invitationId) {
+    try {
+      const { error } = await supabase.rpc('cancel_vihar_invitation', { p_invitation_id: invitationId });
+      if (error) throw error;
+      return { error: null };
+    } catch (e) {
+      return { error: e };
+    }
+  },
+
+  async leaveVihar(viharId) {
+    try {
+      const { error } = await supabase.rpc('leave_vihar', { p_vihar_id: viharId });
+      if (error) throw error;
+      return { error: null };
+    } catch (e) {
+      return { error: e };
+    }
+  },
+
+  /** Team of a Vihar: [{ user_id, full_name, phone, member_status: CREATOR|JOINED|PENDING|REJECTED, is_creator, invitation_id }] */
+  async getViharTeam(viharId) {
+    try {
+      const { data, error } = await supabase.rpc('get_vihar_team', { p_vihar_id: viharId });
+      if (error) throw error;
+      return { data: data || [], error: null };
+    } catch (e) {
       return { data: [], error: e };
     }
   },

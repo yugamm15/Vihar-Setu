@@ -20,6 +20,7 @@ import { checkGate, describeStartGateFailure, cleanServerError } from '../servic
 import { viharService } from '../services/viharService';
 import { locationTelemetryService } from '../services/locationTelemetryService';
 import { StartGateDialog } from '../components/StartGateDialog';
+import { SevikaInviteInput, describeInviteResults } from '../components/SevikaInviteInput';
 import { useAuthStore } from '../../auth/hooks/useAuthStore';
 import { useViharStore } from '../hooks/useViharStore';
 
@@ -27,7 +28,7 @@ export const ViharDetailsScreen = ({ route, navigation }) => {
   const insets = useSafeAreaInsets();
   const { origin, destination, route: chosenRoute, weatherData, currentPosition } = route.params || {};
   const { user } = useAuthStore();
-  const { setActiveVihar } = useViharStore();
+  const { setActiveVihar, inviteSevikas } = useViharStore();
 
   const [sadhvijiName, setSadhvijiName] = useState('Pujya Sadhviji Mayurashriji Maharaj Saheb');
   const [sadhvijiCount, setSadhvijiCount] = useState('2');
@@ -37,6 +38,7 @@ export const ViharDetailsScreen = ({ route, navigation }) => {
       : '07:30 AM'
   );
   const [notes, setNotes] = useState('');
+  const [invitedSevikas, setInvitedSevikas] = useState([]);
   const [isStarting, setIsStarting] = useState(false);
 
   // Start Gate Dialog State
@@ -152,6 +154,11 @@ export const ViharDetailsScreen = ({ route, navigation }) => {
           // Store drives the tracking lifecycle + Vihar tab UI.
           setActiveVihar(viharRecord);
 
+          // Group Vihar: invite the other sevikas walking this route (same Vihar, counted once).
+          const inviteResult = invitedSevikas.length
+            ? await inviteSevikas(result.data.vihar_id, invitedSevikas.map((s) => s.phone))
+            : null;
+
           setIsStarting(false);
 
           // 5. Navigate to Active Vihar Screen
@@ -169,6 +176,9 @@ export const ViharDetailsScreen = ({ route, navigation }) => {
               },
             ],
           });
+          if (inviteResult) {
+            Alert.alert('Vihar started', describeInviteResults(inviteResult).trim());
+          }
         } catch (e) {
           setIsStarting(false);
           Alert.alert('Error', e.message || 'Failed to start Vihar.');
@@ -269,6 +279,9 @@ export const ViharDetailsScreen = ({ route, navigation }) => {
           multiline
           numberOfLines={3}
         />
+
+        {/* Group Vihar: other sevikas walking the same route */}
+        <SevikaInviteInput value={invitedSevikas} onChange={setInvitedSevikas} disabled={isStarting} />
 
         {/* Start Gate Notice */}
         <View style={styles.gateNoticeBox}>

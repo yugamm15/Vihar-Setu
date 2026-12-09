@@ -30,7 +30,7 @@ const QUICK_REASONS = [
  *  - Farther away, or location not confirmed → a reason must be written before ending.
  * The database (end_vihar) applies the same rule and informs admins about early endings.
  */
-export const EndViharDialog = ({ visible, vihar, totalDistanceKm, onCancel, onEnded }) => {
+export const EndViharDialog = ({ visible, vihar, totalDistanceKm, onCancel, onEnded, onSubmitting }) => {
   const completeActiveVihar = useViharStore((s) => s.completeActiveVihar);
 
   const [phase, setPhase] = useState('LOCATING'); // LOCATING | AT_DESTINATION | OUTSIDE
@@ -80,6 +80,7 @@ export const EndViharDialog = ({ visible, vihar, totalDistanceKm, onCancel, onEn
     if (!canSubmit || !vihar?.id) return;
     setIsSubmitting(true);
     setSubmitError('');
+    onSubmitting?.(true);
     const ok = await completeActiveVihar(vihar.id, {
       fix,
       reason: phase === 'OUTSIDE' ? reason.trim() : null,
@@ -87,6 +88,7 @@ export const EndViharDialog = ({ visible, vihar, totalDistanceKm, onCancel, onEn
     });
     if (!ok) {
       const state = useViharStore.getState();
+      onSubmitting?.(false);
       setIsSubmitting(false);
       setSubmitError(state.error || 'Could not end the Vihar. Check your internet and try again.');
       if (state.endReasonRequired) setPhase('OUTSIDE');

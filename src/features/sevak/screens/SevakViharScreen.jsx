@@ -13,6 +13,9 @@ import {
   Platform,
   Linking,
 } from 'react-native';
+import { ViharInvitationsCard } from '../../vihar/components/ViharInvitationsCard';
+import { ViharTeamCard } from '../../vihar/components/ViharTeamCard';
+import { SevikaInviteInput, describeInviteResults } from '../../vihar/components/SevikaInviteInput';
 import { EndViharDialog } from '../../vihar/components/EndViharDialog';
 import { ViharMap } from '../../../shared/components/ViharMap';
 import { decodePolylineLatLng } from '../../../core/geo/geoUtils';
@@ -175,6 +178,7 @@ export const SevakViharScreen = ({ navigation, route }) => {
   const [sourceUpashray, setSourceUpashray] = useState(JAIN_UPASHRAYS[0]);
   const [destUpashray, setDestUpashray] = useState(JAIN_UPASHRAYS[2]);
   const [viharNotes, setViharNotes] = useState('');
+  const [invitedSevikas, setInvitedSevikas] = useState([]);
   const [alarmEnabled, setAlarmEnabled] = useState(true);
 
   // Upashray Picker State
@@ -437,7 +441,10 @@ export const SevakViharScreen = ({ navigation, route }) => {
   const handleCloseCreateModal = () => {
     setIsCreateModalOpen(false);
     setEditingScheduledVihar(null);
+    setInvitedSevikas([]);
   };
+
+  const inviteSummary = () => describeInviteResults(useViharStore.getState().lastInviteResults);
 
   useEffect(() => {
     if (route?.params?.openCreateMode) {
@@ -499,6 +506,7 @@ export const SevakViharScreen = ({ navigation, route }) => {
       city: destUpashray?.city || profile?.city || 'Surat',
       area: destUpashray?.area || profile?.area || '',
       notes: `Sadhviji: ${sadhvijiName.trim()} | Date: ${departureDate} | Time: ${selectedTime} | ${viharNotes.trim()}`,
+      invitePhones: invitedSevikas.map((s) => s.phone),
     };
 
     if (editingScheduledVihar) {
@@ -531,7 +539,7 @@ export const SevakViharScreen = ({ navigation, route }) => {
         showAlert({
           type: 'JINENDRA',
           title: 'Jai Jinendra',
-          message: 'Vihar has started. GPS tracking and women safety telemetry are now active.',
+          message: `Vihar has started. GPS tracking and women safety telemetry are now active.${inviteSummary()}`,
           confirmText: 'Jai Jinendra',
           confirmVariant: 'saffron',
         });
@@ -553,7 +561,7 @@ export const SevakViharScreen = ({ navigation, route }) => {
         showAlert({
           type: 'SUCCESS',
           title: 'Vihar Scheduled',
-          message: `Vihar scheduled for ${selectedDate} at ${selectedTime}.\n\n30-Minute Wake-up Alarm set for ${alarmInfo.alarmTimeString}.`,
+          message: `Vihar scheduled for ${selectedDate} at ${selectedTime}.\n\n30-Minute Wake-up Alarm set for ${alarmInfo.alarmTimeString}.${inviteSummary()}`,
           confirmText: 'Done',
           confirmVariant: 'saffron',
         });
@@ -759,6 +767,9 @@ export const SevakViharScreen = ({ navigation, route }) => {
       />
 
       <ScrollView contentContainerStyle={styles.scrollContent}>
+        {/* Pending group Vihar invitations (Accept / Reject) */}
+        <ViharInvitationsCard />
+
         {/* ============================================================ */}
         {/* CASE 1: ACTIVE VIHAR LIVE VIEW */}
         {/* ============================================================ */}
@@ -973,6 +984,8 @@ export const SevakViharScreen = ({ navigation, route }) => {
                   <Text style={styles.notesText}>{t('vihar.notes')} {activeVihar.notes}</Text>
                 </View>
               ) : null}
+
+              <ViharTeamCard vihar={activeVihar} />
             </View>
 
             {/* 5. Emergency SOS Button (If not already triggered) */}
@@ -1155,6 +1168,7 @@ export const SevakViharScreen = ({ navigation, route }) => {
                             Upcoming Vihar
                           </Text>
                         </View>
+                        {vihar.user_id === user?.id ? (
                         <View style={styles.scheduledActionsRow}>
                           <TouchableOpacity
                             onPress={() => handleOpenEditScheduledVihar(vihar)}
@@ -1175,6 +1189,9 @@ export const SevakViharScreen = ({ navigation, route }) => {
                             <Text style={styles.cancelButtonText}>Cancel</Text>
                           </TouchableOpacity>
                         </View>
+                        ) : (
+                          <Text style={styles.scheduledTimeText}>Invited Vihar</Text>
+                        )}
                       </View>
 
                       <Text style={styles.scheduledRouteText}>
@@ -1198,6 +1215,8 @@ export const SevakViharScreen = ({ navigation, route }) => {
                           Est: {vihar.estimated_duration_mins || '60'} mins
                         </Text>
                       </View>
+
+                      <ViharTeamCard vihar={vihar} compact />
 
                       <PrimaryButton
                         title="Start Vihar Early"
@@ -1467,6 +1486,11 @@ export const SevakViharScreen = ({ navigation, route }) => {
                 style={[styles.textInputBox, { height: 60 }]}
                 multiline
               />
+
+              {/* Group Vihar: other sevikas walking the same route (new Vihars only; edit uses the team card) */}
+              {!editingScheduledVihar ? (
+                <SevikaInviteInput value={invitedSevikas} onChange={setInvitedSevikas} />
+              ) : null}
 
               {/* Submit Buttons */}
               <View style={styles.modalBtnRow}>

@@ -9,6 +9,8 @@ export const useViharStore = create((set, get) => ({
   isLoading: false,
   error: null,
   isAlarmTriggered: false,
+  invitations: [], // pending Vihar invitations for this sevika
+  lastInviteResults: null, // result of the latest "invite sevikas" call
 
   /**
    * Load active and planned vihars from Supabase
@@ -20,10 +22,12 @@ export const useViharStore = create((set, get) => ({
     try {
       const { data: active } = await viharService.getActiveVihar(userId);
       const { data: scheduled } = await viharService.getScheduledVihars(userId);
+      const { data: invitations } = await viharService.getMyInvitations();
 
       set({
         activeVihar: active || null,
         scheduledVihars: scheduled || [],
+        invitations: invitations || [],
         isLoading: false,
       });
     } catch (e) {
@@ -31,6 +35,51 @@ export const useViharStore = create((set, get) => ({
       set({ isLoading: false });
     }
   },
+
+  // ---------------------------------------------------------------------------
+  // Group Vihar invitations
+  // ---------------------------------------------------------------------------
+
+  /** Invite sevikas by mobile number. Returns { results, error } and never throws. */
+  inviteSevikas: async (viharId, phones) => {
+    const list = (phones || []).map((p) => String(p || '').trim()).filter(Boolean);
+    if (!viharId || !list.length) return null;
+    const { data, error } = await viharService.inviteSevaks(viharId, list);
+    const result = {
+      results: data?.results || [],
+      error: error ? cleanServerError(error, 'Could not send invitations.') : null,
+    };
+    set({ lastInviteResults: result });
+    return result;
+  },
+
+  loadInvitations: async () => {
+    const { data } = await viharService.getMyInvitations();
+    set({ invitations: data || [] });
+    return data || [];
+  },
+
+  /** Accept or reject. On accept the shared Vihar appears in her Vihar tab (and starts tracking if running). */
+  respondToInvitation: async (userId, invitationId, accept) => {
+    const { error } = await viharService.respondToInvitation(invitationId, accept);
+    if (error) {
+      await get().loadInvitations();
+      return { ok: false, error: cleanServerError(error, 'Could not answer the invitation.') };
+    }
+    set({ invitations: get().invitations.filter((i) => i.invitation_id !== invitationId) });
+    if (accept) await get().loadViharState(userId);
+    return { ok: true, error: null };
+  },
+
+  /** A joined sevika leaves a group Vihar (the creator cancels instead). */
+  leaveGroupVihar: async (userId, viharId) => {
+    const { error } = await viharService.leaveVihar(viharId);
+    if (error) return { ok: false, error: cleanServerError(error, 'Could not leave the Vihar.') };
+    await get().loadViharState(userId);
+    return { ok: true, error: null };
+  },
+
+  clearInviteResults: () => set({ lastInviteResults: null }),
 
   /**
    * Start an Immediate Vihar
@@ -81,8 +130,10 @@ export const useViharStore = create((set, get) => ({
       return fail(cleanServerError(error, 'Failed to start Vihar. Please try again.'));
     }
 
+    const lastInviteResults = await get().inviteSevikas(started.vihar_id, payload.invitePhones);
     const { data } = await viharService.getActiveVihar(userId);
     set({
+      lastInviteResults,
       activeVihar: data || {
         ...payload,
         id: started.vihar_id,
@@ -115,9 +166,11 @@ export const useViharStore = create((set, get) => ({
       return false;
     }
 
+    const lastInviteResults = await get().inviteSevikas(data.id, payload.invitePhones);
     const currentScheduled = get().scheduledVihars;
     set({
-      scheduledVihars: [data, ...currentScheduled],
+      lastInviteResults,
+      scheduledVihars: [{ ...data, is_creator: true }, ...currentScheduled],
       isLoading: false,
       error: null,
     });

@@ -4,6 +4,18 @@ import { useAuthStore } from '../../auth/hooks/useAuthStore';
 import { locationTelemetryService } from '../services/locationTelemetryService';
 import { holdService } from '../services/holdService';
 import { subViharService } from '../services/subViharService';
+import { useNotificationStore } from '../../notifications/hooks/useNotificationStore';
+
+// Group Vihar events sent by the database (see 20260926_group_vihar_invitations.sql).
+const GROUP_EVENTS = new Set([
+  'VIHAR_INVITE',
+  'VIHAR_INVITE_ACCEPTED',
+  'VIHAR_INVITE_REJECTED',
+  'VIHAR_MEMBER_LEFT',
+  'VIHAR_STARTED',
+  'VIHAR_ENDED',
+  'VIHAR_CANCELLED',
+]);
 
 /**
  * Single owner of the GPS tracking lifecycle for the sevak app.
@@ -20,6 +32,29 @@ export function useViharTrackingLifecycle() {
   useEffect(() => {
     if (userId) loadViharState(userId);
   }, [userId, loadViharState]);
+
+  // Group Vihar: when another sevika starts / ends the shared Vihar, or an invitation
+  // arrives, reload so this phone starts / stops tracking and shows the change.
+  useEffect(() => {
+    if (!userId) return undefined;
+    let lastSeenId = useNotificationStore.getState().notifications?.[0]?.id;
+    let timer = null;
+    const unsubscribe = useNotificationStore.subscribe((state) => {
+      const latest = state.notifications?.[0];
+      if (!latest || latest.id === lastSeenId) return;
+      lastSeenId = latest.id;
+      const event = latest.metadata?.event;
+      if (!GROUP_EVENTS.has(event)) return;
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        useViharStore.getState().loadViharState(userId);
+      }, 800);
+    });
+    return () => {
+      clearTimeout(timer);
+      unsubscribe();
+    };
+  }, [userId]);
 
   const viharId = activeVihar?.status && activeVihar.status !== 'ACTIVE' ? null : activeVihar?.id;
 

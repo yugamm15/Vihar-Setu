@@ -129,9 +129,19 @@ export const ActiveViharScreen = ({ route, navigation }) => {
     };
   }, [plannedLngLat, stepEnds]);
 
-  // Vihar ended elsewhere (Vihar tab / admin) → leave this screen.
+  // Vihar ended elsewhere (another sevika of the group, Vihar tab or admin) → leave this screen.
+  const hadStoreVihar = useRef(Boolean(storeVihar));
+  const selfEndingRef = useRef(false);
   useEffect(() => {
-    if (!storeVihar && !isEnding && route.params?.vihar && !locationTelemetryService.isTracking) {
+    if (storeVihar) {
+      hadStoreVihar.current = true;
+      return;
+    }
+    if (isEnding || selfEndingRef.current) return;
+    if (hadStoreVihar.current || (route.params?.vihar && !locationTelemetryService.isTracking)) {
+      if (hadStoreVihar.current) {
+        Alert.alert('Vihar ended', 'This Vihar was ended by another sevika of your group.');
+      }
       navigation.reset({ index: 0, routes: [{ name: 'SevakTabs' }] });
     }
   }, [storeVihar]);
@@ -346,6 +356,7 @@ export const ActiveViharScreen = ({ route, navigation }) => {
         totalDistanceKm={endDialogVisible ? walkedKmForEnd() : undefined}
         onCancel={() => setEndDialogVisible(false)}
         onEnded={handleViharEnded}
+        onSubmitting={(v) => { selfEndingRef.current = v; }}
       />
     </View>
   );

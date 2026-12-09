@@ -28,6 +28,8 @@ import {
 } from '../../../shared/components/CustomSvgIcons';
 import { useAuthStore } from '../../auth/hooks/useAuthStore';
 import { useViharStore } from '../../vihar/hooks/useViharStore';
+import { viharService } from '../../vihar/services/viharService';
+import { ViharInvitationsCard } from '../../vihar/components/ViharInvitationsCard';
 import { supabase } from '../../../core/config/supabase';
 import { SAFETY_STATUS } from '../../../core/constants/safetyStatus';
 import { t } from '../../../core/localization/i18n';
@@ -84,13 +86,17 @@ export const SevakHomeScreen = ({ navigation }) => {
     try {
       await loadViharState(user.id);
 
-      const { data, error } = await supabase
-        .from('vihars')
-        .select(
-        'id, total_distance_km, estimated_duration_mins, status, created_at, started_at, completed_at'
-        )
-        .eq('user_id', user.id)
-        .order('created_at', { ascending: false });
+      // Every Vihar she created or joined (a group Vihar is one row, counted once overall).
+      const myIds = await viharService.myViharIds(user.id);
+      const { data, error } = myIds.length
+        ? await supabase
+          .from('vihars')
+          .select(
+            'id, total_distance_km, estimated_duration_mins, status, created_at, started_at, completed_at'
+          )
+          .in('id', myIds)
+          .order('created_at', { ascending: false })
+        : { data: [], error: null };
 
       if (error) throw error;
 
@@ -194,6 +200,9 @@ export const SevakHomeScreen = ({ navigation }) => {
         }
       >
         {statsError ? <Text style={styles.statsError}>{statsError}</Text> : null}
+
+        {/* Group Vihar invitations waiting for Accept / Reject */}
+        <ViharInvitationsCard />
 
         {/* ACTIVE VIHAR LIVE CARD */}
         {activeVihar ? (

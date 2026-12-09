@@ -102,7 +102,9 @@ class NotificationService {
   async showSystemNotification(notification) {
     try {
       const severity = notification?.severity || 'INFO';
-      if (!['WARNING', 'CRITICAL', 'EMERGENCY'].includes(severity)) return;
+      // Group Vihar invitations / start / end are INFO but must still reach the phone.
+      const isGroupVihar = String(notification?.metadata?.event || '').startsWith('VIHAR_');
+      if (!isGroupVihar && !['WARNING', 'CRITICAL', 'EMERGENCY'].includes(severity)) return;
       const channelId = await notifee.createChannel({
         id: 'admin-safety-alerts',
         name: 'Vihar Safety Alerts',
@@ -118,7 +120,7 @@ class NotificationService {
           channelId,
           importance: AndroidImportance.HIGH,
           smallIcon: 'ic_launcher',
-          color: severity === 'WARNING' ? '#D97706' : '#B91C1C',
+          color: isGroupVihar ? '#7A1F1F' : severity === 'WARNING' ? '#D97706' : '#B91C1C',
           pressAction: { id: 'default', launchActivity: 'default' },
         },
       });
