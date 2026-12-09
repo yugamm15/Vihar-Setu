@@ -14,6 +14,7 @@ import {
 import { colors } from '../../../core/theme/colors';
 import { borderRadius, spacing, shadows } from '../../../core/theme/spacing';
 import { useViharStore } from '../hooks/useViharStore';
+import { useKeyboardHeight } from '../../../shared/hooks/useKeyboardHeight';
 import { GATE_MAX_ACCURACY_M, GATE_RADIUS_M, checkGate, getFreshFix } from '../services/gpsGate';
 
 const MIN_REASON_LENGTH = 5;
@@ -32,6 +33,7 @@ const QUICK_REASONS = [
  */
 export const EndViharDialog = ({ visible, vihar, totalDistanceKm, onCancel, onEnded, onSubmitting }) => {
   const completeActiveVihar = useViharStore((s) => s.completeActiveVihar);
+  const keyboardHeight = useKeyboardHeight();
 
   const [phase, setPhase] = useState('LOCATING'); // LOCATING | AT_DESTINATION | OUTSIDE
   const [fix, setFix] = useState(null);
@@ -118,7 +120,12 @@ export const EndViharDialog = ({ visible, vihar, totalDistanceKm, onCancel, onEn
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={isSubmitting ? undefined : onCancel}>
       <KeyboardAvoidingView
-        style={styles.overlay}
+        style={[
+          styles.overlay,
+          Platform.OS === 'android' && Platform.Version >= 35 && keyboardHeight
+            ? { paddingBottom: keyboardHeight }
+            : null,
+        ]}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <View style={[styles.card, shadows.prominent]}>

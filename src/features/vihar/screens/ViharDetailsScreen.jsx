@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   StyleSheet,
   View,
@@ -23,6 +23,7 @@ import { StartGateDialog } from '../components/StartGateDialog';
 import { SevikaInviteInput, describeInviteResults } from '../components/SevikaInviteInput';
 import { useAuthStore } from '../../auth/hooks/useAuthStore';
 import { useViharStore } from '../hooks/useViharStore';
+import { useKeyboardHeight } from '../../../shared/hooks/useKeyboardHeight';
 
 export const ViharDetailsScreen = ({ route, navigation }) => {
   const insets = useSafeAreaInsets();
@@ -39,6 +40,21 @@ export const ViharDetailsScreen = ({ route, navigation }) => {
   );
   const [notes, setNotes] = useState('');
   const [invitedSevikas, setInvitedSevikas] = useState([]);
+
+  // Keep inputs near the bottom (notes, sevika number) visible above the keyboard.
+  const keyboardHeight = useKeyboardHeight();
+  const scrollRef = useRef(null);
+  const wantsBottom = useRef(false);
+  const scrollToBottomSoon = () => {
+    wantsBottom.current = true;
+    setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 250);
+  };
+  useEffect(() => {
+    if (keyboardHeight > 0 && wantsBottom.current) {
+      setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 50);
+    }
+    if (keyboardHeight === 0) wantsBottom.current = false;
+  }, [keyboardHeight]);
   const [isStarting, setIsStarting] = useState(false);
 
   // Start Gate Dialog State
@@ -211,9 +227,10 @@ export const ViharDetailsScreen = ({ route, navigation }) => {
       />
 
       <ScrollView
+        ref={scrollRef}
         contentContainerStyle={[
           styles.content,
-          { paddingBottom: Math.max(insets.bottom, 20) + 24 },
+          { paddingBottom: Math.max(insets.bottom, 20) + 24 + keyboardHeight },
         ]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
@@ -274,6 +291,7 @@ export const ViharDetailsScreen = ({ route, navigation }) => {
           style={[styles.textInput, styles.textArea]}
           value={notes}
           onChangeText={setNotes}
+          onFocus={scrollToBottomSoon}
           placeholder="Specific luggage, weather precautions, or intermediate upashray stops..."
           placeholderTextColor={colors.textMuted}
           multiline
@@ -281,7 +299,12 @@ export const ViharDetailsScreen = ({ route, navigation }) => {
         />
 
         {/* Group Vihar: other sevikas walking the same route */}
-        <SevikaInviteInput value={invitedSevikas} onChange={setInvitedSevikas} disabled={isStarting} />
+        <SevikaInviteInput
+          value={invitedSevikas}
+          onChange={setInvitedSevikas}
+          disabled={isStarting}
+          onInputFocus={scrollToBottomSoon}
+        />
 
         {/* Start Gate Notice */}
         <View style={styles.gateNoticeBox}>

@@ -22,7 +22,7 @@ const LOOKUP_ERRORS = {
  *
  * value: [{ phone, user_id, full_name }]
  */
-export const SevikaInviteInput = ({ value = [], onChange, disabled = false, title, hint }) => {
+export const SevikaInviteInput = ({ value = [], onChange, disabled = false, title, hint, onInputFocus }) => {
   const [phone, setPhone] = useState('');
   const [error, setError] = useState('');
   const [checking, setChecking] = useState(false);
@@ -110,6 +110,7 @@ export const SevikaInviteInput = ({ value = [], onChange, disabled = false, titl
             maxLength={14}
             returnKeyType="done"
             onSubmitEditing={addPhone}
+            onFocus={onInputFocus}
             editable={!checking}
           />
           <TouchableOpacity

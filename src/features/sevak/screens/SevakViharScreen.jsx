@@ -13,6 +13,7 @@ import {
   Platform,
   Linking,
 } from 'react-native';
+import { useKeyboardHeight } from '../../../shared/hooks/useKeyboardHeight';
 import { ViharInvitationsCard } from '../../vihar/components/ViharInvitationsCard';
 import { ViharTeamCard } from '../../vihar/components/ViharTeamCard';
 import { SevikaInviteInput, describeInviteResults } from '../../vihar/components/SevikaInviteInput';
@@ -179,6 +180,11 @@ export const SevakViharScreen = ({ navigation, route }) => {
   const [destUpashray, setDestUpashray] = useState(JAIN_UPASHRAYS[2]);
   const [viharNotes, setViharNotes] = useState('');
   const [invitedSevikas, setInvitedSevikas] = useState([]);
+  // Android 15 edge-to-edge: the keyboard no longer resizes the screen, so lift the sheet ourselves.
+  const keyboardHeight = useKeyboardHeight();
+  const modalScrollRef = useRef(null);
+  const scrollModalToBottom = () =>
+    setTimeout(() => modalScrollRef.current?.scrollToEnd({ animated: true }), 300);
   const [alarmEnabled, setAlarmEnabled] = useState(true);
 
   // Upashray Picker State
@@ -1251,7 +1257,12 @@ export const SevakViharScreen = ({ navigation, route }) => {
       >
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.modalOverlay}
+          style={[
+            styles.modalOverlay,
+            Platform.OS === 'android' && Platform.Version >= 35 && keyboardHeight
+            ? { paddingBottom: keyboardHeight }
+            : null,
+          ]}
         >
           <View style={[styles.modalCard, shadows.elevated]}>
             <View style={styles.modalHeader}>
@@ -1309,7 +1320,11 @@ export const SevakViharScreen = ({ navigation, route }) => {
               </View>
             )}
 
-            <ScrollView contentContainerStyle={styles.modalScroll}>
+            <ScrollView
+              ref={modalScrollRef}
+              contentContainerStyle={styles.modalScroll}
+              keyboardShouldPersistTaps="handled"
+            >
               {/* Date & Time (if Scheduled) */}
               {creationMode === 'SCHEDULE' && (
                 <>
@@ -1489,7 +1504,11 @@ export const SevakViharScreen = ({ navigation, route }) => {
 
               {/* Group Vihar: other sevikas walking the same route (new Vihars only; edit uses the team card) */}
               {!editingScheduledVihar ? (
-                <SevikaInviteInput value={invitedSevikas} onChange={setInvitedSevikas} />
+                <SevikaInviteInput
+                  value={invitedSevikas}
+                  onChange={setInvitedSevikas}
+                  onInputFocus={scrollModalToBottom}
+                />
               ) : null}
 
               {/* Submit Buttons */}
