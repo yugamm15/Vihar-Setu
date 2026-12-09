@@ -63,6 +63,8 @@ export const viharService = {
         safety_status: 'SAFE',
         started_at: payload.status === 'ACTIVE' ? new Date().toISOString() : null,
         notes: payload.notes || '',
+        // Route chosen on the map (scheduled Vihars keep it for tracking/deviation on start).
+        planned_route_polyline: payload.planned_route_polyline || null,
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       };
@@ -200,6 +202,9 @@ export const viharService = {
           city: payload.city || 'Surat',
           area: payload.area || '',
           notes: payload.notes,
+          ...(payload.planned_route_polyline !== undefined
+            ? { planned_route_polyline: payload.planned_route_polyline || null }
+            : {}),
           updated_at: new Date().toISOString(),
         })
         .eq('id', viharId)

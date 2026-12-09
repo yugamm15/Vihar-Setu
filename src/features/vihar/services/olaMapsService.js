@@ -162,7 +162,8 @@ const buildRoute = ({ idx, distanceMeters, encoded, rawSteps, source, warnings =
     distanceKm: Number((distanceMeters / 1000).toFixed(2)),
     durationMinutes: Math.max(1, Math.round(durationSeconds / 60)),
     durationSeconds,
-    etaDate: new Date(Date.now() + durationSeconds * 1000),
+    // ISO text, not a Date: route objects travel in navigation params, which must be serializable.
+    etaDate: new Date(Date.now() + durationSeconds * 1000).toISOString(),
     overviewPolyline: encoded,
     coordinates,
     geojsonCoords,

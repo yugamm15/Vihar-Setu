@@ -3,6 +3,7 @@ import { authService } from '../services/authService';
 import { storage } from '../../../core/storage/asyncStorage';
 import { setAppLanguage, loadStoredLanguage } from '../../../core/localization/i18n';
 import { ROLES } from '../../../core/constants/roles';
+import { viharAlarmService } from '../../vihar/services/viharAlarmService';
 
 export const useAuthStore = create((set, get) => ({
   user: null,
@@ -307,6 +308,8 @@ export const useAuthStore = create((set, get) => ({
    * Logout
    */
   logout: async () => {
+    // Wake-up alarms belong to this sevika's Vihars; don't ring for the next user.
+    await viharAlarmService.cancelAll().catch(() => {});
     await authService.signOut();
     await storage.removeItem('auth_user');
     await storage.removeItem('auth_profile');

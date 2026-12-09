@@ -4,7 +4,9 @@ import { useAuthStore } from '../../auth/hooks/useAuthStore';
 import { locationTelemetryService } from '../services/locationTelemetryService';
 import { holdService } from '../services/holdService';
 import { subViharService } from '../services/subViharService';
+import notifee from '@notifee/react-native';
 import { useNotificationStore } from '../../notifications/hooks/useNotificationStore';
+import { viharAlarmService } from '../services/viharAlarmService';
 
 // Group Vihar events sent by the database (see 20260926_group_vihar_invitations.sql).
 const GROUP_EVENTS = new Set([
@@ -32,6 +34,19 @@ export function useViharTrackingLifecycle() {
   useEffect(() => {
     if (userId) loadViharState(userId);
   }, [userId, loadViharState]);
+
+  // 30-minute wake-up alarms: keep one alarm per scheduled Vihar (created or accepted),
+  // moved when the Vihar is edited and removed when it is cancelled, started or left.
+  const scheduledVihars = useViharStore((s) => s.scheduledVihars);
+  const scheduledLoaded = useViharStore((s) => s.scheduledLoaded);
+  useEffect(() => {
+    if (userId && scheduledLoaded) viharAlarmService.sync(scheduledVihars);
+  }, [userId, scheduledLoaded, scheduledVihars]);
+
+  // "I'm awake" button on the wake-up alarm while the app is open.
+  useEffect(() => notifee.onForegroundEvent((event) => {
+    viharAlarmService.handleEvent(event);
+  }), []);
 
   // Group Vihar: when another sevika starts / ends the shared Vihar, or an invitation
   // arrives, reload so this phone starts / stops tracking and shows the change.
@@ -80,6 +95,8 @@ export function useViharTrackingLifecycle() {
         viharId,
         subViharId,
         vihar: useViharStore.getState().activeVihar,
+        // Scheduled Vihars keep the map route they were planned with (deviation checks).
+        route: useViharStore.getState().activeVihar?.planned_route_polyline || null,
       });
 
       try {

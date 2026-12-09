@@ -35,6 +35,16 @@ try {
   nativeAvailable = false;
 }
 
+// Tile requests are cancelled whenever the map moves or closes; MapLibre logs each one as a
+// warning. Hide that noise and keep every other map message.
+try {
+  MapLibre?.Logger?.setLogCallback?.((log) =>
+    /permanent error: .*cancel/i.test(String(log?.message || ''))
+  );
+} catch {
+  // logger not available in this build
+}
+
 const OSM_STYLE = {
   version: 8,
   sources: {

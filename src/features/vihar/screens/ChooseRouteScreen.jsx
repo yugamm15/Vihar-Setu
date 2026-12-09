@@ -34,7 +34,10 @@ const DEFAULT_CENTER = {
   longitudeDelta: 0.04,
 };
 
-export const ChooseRouteScreen = ({ navigation }) => {
+export const ChooseRouteScreen = ({ navigation, route: navRoute }) => {
+  // mode: 'START' (default) | 'SCHEDULE' | 'EDIT' (change the route of a scheduled Vihar)
+  const flowMode = navRoute?.params?.mode || 'START';
+  const editVihar = navRoute?.params?.editVihar || null;
   const mapRef = useRef(null);
   const insets = useSafeAreaInsets();
   const [bottomSheetHeight, setBottomSheetHeight] = useState(0);
@@ -45,8 +48,8 @@ export const ChooseRouteScreen = ({ navigation }) => {
   const [permissionGranted, setPermissionGranted] = useState(false);
 
   // Origin & Destination State
-  const [origin, setOrigin] = useState(null); // { name, latitude, longitude }
-  const [destination, setDestination] = useState(null);
+  const [origin, setOrigin] = useState(navRoute?.params?.initialOrigin || null); // { name, latitude, longitude }
+  const [destination, setDestination] = useState(navRoute?.params?.initialDestination || null);
   const [activePicker, setActivePicker] = useState(null); // 'origin' | 'destination' | null
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState([]);
@@ -111,7 +114,8 @@ export const ChooseRouteScreen = ({ navigation }) => {
           accuracy: pos.coords.accuracy,
           speed: pos.coords.speed,
           heading: pos.coords.heading,
-          fixTime: new Date(pos.timestamp),
+          // ISO text, not a Date: this object is passed in navigation params (must be serializable).
+          fixTime: new Date(pos.timestamp).toISOString(),
           isMock: Boolean(pos.mocked),
         };
         setCurrentPosition(userLoc);
@@ -320,12 +324,19 @@ export const ChooseRouteScreen = ({ navigation }) => {
       return;
     }
     const activeRoute = routes[selectedRouteIndex] || routes[0];
-    navigation.navigate('ViharDetails', {
-      origin,
-      destination,
-      route: activeRoute,
-      weatherData,
-      currentPosition,
+    navigation.navigate({
+      name: 'ViharDetails',
+      params: {
+        origin,
+        destination,
+        route: activeRoute,
+        weatherData,
+        currentPosition,
+        mode: flowMode,
+        editVihar,
+      },
+      // EDIT: go back to the open details screen with the new route instead of stacking a new one.
+      merge: true,
     });
   };
 
@@ -667,7 +678,9 @@ export const ChooseRouteScreen = ({ navigation }) => {
             onPress={handleNextToDetails}
             activeOpacity={0.85}
           >
-            <Text style={styles.nextBtnText}>Next: Vihar Details ➔</Text>
+            <Text style={styles.nextBtnText}>
+              {flowMode === 'START' ? 'Next: Vihar Details ➔' : 'Next: Schedule Details ➔'}
+            </Text>
           </TouchableOpacity>
         </View>
       )}

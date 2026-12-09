@@ -6,6 +6,8 @@ import { getFreshFix, checkGate, describeStartGateFailure, cleanServerError } fr
 export const useViharStore = create((set, get) => ({
   activeVihar: null, // null when no vihar is running (idle state)
   scheduledVihars: [],
+  // True once scheduled Vihars were fetched from the server at least once (wake-up alarm sync).
+  scheduledLoaded: false,
   isLoading: false,
   error: null,
   isAlarmTriggered: false,
@@ -21,12 +23,14 @@ export const useViharStore = create((set, get) => ({
 
     try {
       const { data: active } = await viharService.getActiveVihar(userId);
-      const { data: scheduled } = await viharService.getScheduledVihars(userId);
+      const { data: scheduled, error: scheduledError } = await viharService.getScheduledVihars(userId);
       const { data: invitations } = await viharService.getMyInvitations();
 
       set({
         activeVihar: active || null,
-        scheduledVihars: scheduled || [],
+        // Offline / failed fetch: keep what we had so wake-up alarms are not wiped.
+        scheduledVihars: scheduledError ? get().scheduledVihars : scheduled || [],
+        scheduledLoaded: get().scheduledLoaded || !scheduledError,
         invitations: invitations || [],
         isLoading: false,
       });

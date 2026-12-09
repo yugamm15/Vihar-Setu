@@ -6,17 +6,11 @@ import {
   ScrollView,
   StatusBar,
   TouchableOpacity,
-  Modal,
-  TextInput,
-  FlatList,
-  KeyboardAvoidingView,
-  Platform,
   Linking,
+  Switch,
 } from 'react-native';
-import { useKeyboardHeight } from '../../../shared/hooks/useKeyboardHeight';
 import { ViharInvitationsCard } from '../../vihar/components/ViharInvitationsCard';
 import { ViharTeamCard } from '../../vihar/components/ViharTeamCard';
-import { SevikaInviteInput, describeInviteResults } from '../../vihar/components/SevikaInviteInput';
 import { EndViharDialog } from '../../vihar/components/EndViharDialog';
 import { ViharMap } from '../../../shared/components/ViharMap';
 import { decodePolylineLatLng } from '../../../core/geo/geoUtils';
@@ -44,12 +38,14 @@ import {
 import { useAuthStore } from '../../auth/hooks/useAuthStore';
 import { useViharStore } from '../../vihar/hooks/useViharStore';
 import { useAlertStore } from '../../../shared/hooks/useAlertStore';
+import { viharAlarmService } from '../../vihar/services/viharAlarmService';
 import {
-  JAIN_UPASHRAYS,
-  VIHAR_TIME_PRESETS,
-  calculateViharRouteEstimate,
-} from '../../../core/constants/jainUpashrays';
-import { alarmService } from '../../vihar/services/alarmService';
+  formatDateLabel,
+  formatTime12,
+  getViharDeparture,
+  getWakeupAlarmDate,
+  parseViharNotes,
+} from '../../vihar/services/viharSchedule';
 import { viharService } from '../../vihar/services/viharService';
 import { adminService } from '../../admin/services/adminService';
 import { WomenSafetyEmergencyPanel } from '../../vihar/components/WomenSafetyEmergencyPanel';
@@ -64,56 +60,6 @@ import { offlineSyncService } from '../../vihar/services/offlineSyncService';
 import { routeDeviationEngine, DEVIATION_STATUS } from '../../vihar/services/routeDeviationEngine';
 import { t } from '../../../core/localization/i18n';
 
-const getLocalizedUpashrayName = (upashray, language) => {
-  if (language === 'gu') return upashray.nameGu || upashray.name;
-  if (language === 'hi') return upashray.nameHi || upashray.name;
-  return upashray.name;
-};
-
-const getLocalDateKey = (date = new Date()) => {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-};
-
-const getTimeMinutes = (time) => {
-  const match = time.match(/(\d+):(\d+)\s*(AM|PM)/i);
-  if (!match) return -1;
-  let hours = Number(match[1]);
-  const minutes = Number(match[2]);
-  if (match[3].toUpperCase() === 'PM' && hours < 12) hours += 12;
-  if (match[3].toUpperCase() === 'AM' && hours === 12) hours = 0;
-  return hours * 60 + minutes;
-};
-
-const isValidFutureDate = (dateKey) => {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) return false;
-  const date = new Date(`${dateKey}T00:00:00`);
-  return (
-    !Number.isNaN(date.getTime()) &&
-    getLocalDateKey(date) === dateKey &&
-    dateKey > getLocalDateKey()
-  );
-};
-
-const getScheduledDateTime = (notes = '') => {
-  const dateMatch = (notes || '').match(/Date:\s*([^|]+)/i);
-  const timeMatch = (notes || '').match(/Time:\s*([^|]+)/i);
-  return {
-    date: dateMatch?.[1]?.trim() || 'Tomorrow',
-    time: timeMatch?.[1]?.trim() || '05:30 AM',
-  };
-};
-
-const getUpashrayForScheduledVihar = (name, latitude, longitude) =>
-  JAIN_UPASHRAYS.find((upashray) =>
-    name?.toLowerCase().startsWith(`${upashray.name} (${upashray.area})`.toLowerCase())
-  ) || JAIN_UPASHRAYS.find(
-    (upashray) =>
-      upashray.lat === Number(latitude) && upashray.lng === Number(longitude)
-  );
-
 export const SevakViharScreen = ({ navigation, route }) => {
   const { user, profile, language } = useAuthStore();
   const { showAlert } = useAlertStore();
@@ -122,9 +68,6 @@ export const SevakViharScreen = ({ navigation, route }) => {
     scheduledVihars,
     activeEmergency,
     loadViharState,
-    startImmediateVihar,
-    scheduleFutureVihar,
-    updateScheduledVihar,
     startScheduled,
     cancelScheduled,
     triggerEmergency,
@@ -136,8 +79,6 @@ export const SevakViharScreen = ({ navigation, route }) => {
   // Dialog States
   const [sosModalVisible, setSosModalVisible] = useState(false);
   const [endModalVisible, setEndModalVisible] = useState(false);
-  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
-  const [editingScheduledVihar, setEditingScheduledVihar] = useState(null);
   const [disarmModalVisible, setDisarmModalVisible] = useState(false);
   const [handoverModalVisible, setHandoverModalVisible] = useState(false);
   const [currentSubVihar, setCurrentSubVihar] = useState(null);
@@ -168,29 +109,6 @@ export const SevakViharScreen = ({ navigation, route }) => {
   const [heartbeatTimer, setHeartbeatTimer] = useState(120);
   const heartbeatIntervalRef = useRef(null);
 
-  // Vihar Creation Form State
-  const [creationMode, setCreationMode] = useState('SCHEDULE'); // 'NOW' | 'SCHEDULE'
-  const [selectedDate, setSelectedDate] = useState('Tomorrow');
-  const [customDate, setCustomDate] = useState('');
-  const [selectedTime, setSelectedTime] = useState('05:30 AM');
-  const [sadhvijiName, setSadhvijiName] = useState(
-    'Pujya Sadhviji Mayurashriji Maharaj Saheb'
-  );
-  const [sourceUpashray, setSourceUpashray] = useState(JAIN_UPASHRAYS[0]);
-  const [destUpashray, setDestUpashray] = useState(JAIN_UPASHRAYS[2]);
-  const [viharNotes, setViharNotes] = useState('');
-  const [invitedSevikas, setInvitedSevikas] = useState([]);
-  // Android 15 edge-to-edge: the keyboard no longer resizes the screen, so lift the sheet ourselves.
-  const keyboardHeight = useKeyboardHeight();
-  const modalScrollRef = useRef(null);
-  const scrollModalToBottom = () =>
-    setTimeout(() => modalScrollRef.current?.scrollToEnd({ animated: true }), 300);
-  const [alarmEnabled, setAlarmEnabled] = useState(true);
-
-  // Upashray Picker State
-  const [isOriginPickerOpen, setIsOriginPickerOpen] = useState(false);
-  const [isDestPickerOpen, setIsDestPickerOpen] = useState(false);
-
   // 30-Minute Wake-up Alarm Banner State
   const [showWakeupAlert, setShowWakeupAlert] = useState(false);
   const [activePreAlert, setActivePreAlert] = useState(null);
@@ -211,13 +129,59 @@ export const SevakViharScreen = ({ navigation, route }) => {
     }
   }, [user?.id]);
 
-  // Check 30-minute pre-vihar alarm for scheduled vihars
+  // Which scheduled Vihars have the wake-up alarm turned off on this phone.
+  const [alarmOffIds, setAlarmOffIds] = useState(() => new Set());
   useEffect(() => {
-    if (scheduledVihars && scheduledVihars.length > 0) {
-      const firstScheduled = scheduledVihars[0];
-      const { date, time } = getScheduledDateTime(firstScheduled.notes);
-      const info = alarmService.getAlarmTime(date, time);
-      setActivePreAlert(info);
+    let alive = true;
+    Promise.all(
+      (scheduledVihars || []).map(async (v) => [v.id, await viharAlarmService.isEnabled(v.id)])
+    ).then((pairs) => {
+      if (alive) setAlarmOffIds(new Set(pairs.filter(([, on]) => !on).map(([id]) => id)));
+    });
+    return () => {
+      alive = false;
+    };
+  }, [scheduledVihars]);
+
+  const toggleViharAlarm = async (vihar) => {
+    const turnOn = alarmOffIds.has(vihar.id);
+    await viharAlarmService.setEnabled(vihar, turnOn);
+    setAlarmOffIds((prev) => {
+      const next = new Set(prev);
+      if (turnOn) next.delete(vihar.id);
+      else next.add(vihar.id);
+      return next;
+    });
+    if (turnOn) {
+      const perms = await viharAlarmService.ensurePermissions();
+      if (!perms.exactAlarmsOk) {
+        showAlert({
+          type: 'WARNING',
+          title: 'Allow alarms',
+          message: 'For the wake-up alarm to ring on time, allow "Alarms & reminders" for this app.',
+          confirmText: 'Open settings',
+          cancelText: 'Later',
+          confirmVariant: 'saffron',
+          onConfirm: () => viharAlarmService.openExactAlarmSettings(),
+        });
+      }
+    }
+  };
+
+  // Banner: the next upcoming scheduled Vihar and its wake-up alarm.
+  useEffect(() => {
+    const upcoming = (scheduledVihars || [])
+      .map((v) => ({ vihar: v, departure: getViharDeparture(v) }))
+      .filter((x) => x.departure && x.departure.getTime() > Date.now())
+      .sort((a, b) => a.departure - b.departure)[0];
+    if (upcoming) {
+      const alarmDate = getWakeupAlarmDate(upcoming.departure);
+      setActivePreAlert({
+        viharId: upcoming.vihar.id,
+        departure: upcoming.departure,
+        alarmDate,
+        alarmTimeString: `${formatTime12(alarmDate)}, ${formatDateLabel(alarmDate)}`,
+      });
       setShowWakeupAlert(true);
     } else {
       setShowWakeupAlert(false);
@@ -373,84 +337,47 @@ export const SevakViharScreen = ({ navigation, route }) => {
     });
   };
 
-  // Dynamic Route Calculation
-  const routeEstimate = calculateViharRouteEstimate(
-    sourceUpashray.lat,
-    sourceUpashray.lng,
-    destUpashray.lat,
-    destUpashray.lng
-  );
-
-  const availableTimePresets =
-    selectedDate === 'Today'
-      ? VIHAR_TIME_PRESETS.filter(
-        (time) => getTimeMinutes(time) > new Date().getHours() * 60 + new Date().getMinutes()
-      )
-      : VIHAR_TIME_PRESETS;
-
-  useEffect(() => {
-    if (creationMode !== 'SCHEDULE') return;
-    if (availableTimePresets.length === 0) {
-      setSelectedTime('');
-    } else if (!availableTimePresets.includes(selectedTime)) {
-      setSelectedTime(availableTimePresets[0]);
-    }
-  }, [creationMode, selectedDate, customDate, availableTimePresets.join('|')]);
-
+  // Start Now and Schedule both begin on the map (ChooseRoute → ViharDetails).
   const handleOpenCreateModal = (mode = 'NOW') => {
-    if (mode === 'NOW') {
-      navigation.navigate('ChooseRoute');
-      return;
-    }
-    setEditingScheduledVihar(null);
-    setCreationMode(mode);
-    setIsCreateModalOpen(true);
+    navigation.navigate('ChooseRoute', { mode: mode === 'NOW' ? 'START' : 'SCHEDULE' });
   };
 
+  // Edit a scheduled Vihar on the same details screen (route can be changed on the map from there).
   const handleOpenEditScheduledVihar = (vihar) => {
-    const { date, time } = getScheduledDateTime(vihar.notes);
-    const tomorrow = getLocalDateKey(new Date(Date.now() + 24 * 60 * 60 * 1000));
-    const departureDate = /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : tomorrow;
-    const noteParts = (vihar.notes || '').split('|').map((part) => part.trim());
-    const sadhvijiNote = noteParts.find((part) => /^Sadhviji:/i.test(part));
-
-    setEditingScheduledVihar(vihar);
-    setCreationMode('SCHEDULE');
-    setSelectedDate(
-      departureDate === getLocalDateKey()
-        ? 'Today'
-        : departureDate === tomorrow
-          ? 'Tomorrow'
-          : 'Custom Date'
-    );
-    setCustomDate(departureDate);
-    setSelectedTime(time);
-    if (sadhvijiNote) {
-      setSadhvijiName(sadhvijiNote.replace(/^Sadhviji:\s*/i, ''));
-    }
-    setSourceUpashray(
-      getUpashrayForScheduledVihar(vihar.source_name, vihar.source_lat, vihar.source_lng) ||
-        JAIN_UPASHRAYS[0]
-    );
-    setDestUpashray(
-      getUpashrayForScheduledVihar(vihar.dest_name, vihar.dest_lat, vihar.dest_lng) ||
-        JAIN_UPASHRAYS[2]
-    );
-    setViharNotes(
-      noteParts
-        .filter((part) => !/^(Sadhviji|Date|Time):/i.test(part))
-        .join(' | ')
-    );
-    setIsCreateModalOpen(true);
+    navigation.navigate('ViharDetails', {
+      mode: 'EDIT',
+      editVihar: vihar,
+      origin: {
+        name: vihar.source_name,
+        latitude: Number(vihar.source_lat),
+        longitude: Number(vihar.source_lng),
+      },
+      destination: {
+        name: vihar.dest_name,
+        latitude: Number(vihar.dest_lat),
+        longitude: Number(vihar.dest_lng),
+      },
+      route: {
+        distanceKm: Number(vihar.total_distance_km) || 0,
+        durationMinutes: Number(vihar.estimated_duration_mins) || 60,
+        overviewPolyline: vihar.planned_route_polyline || '',
+      },
+    });
   };
 
-  const handleCloseCreateModal = () => {
-    setIsCreateModalOpen(false);
-    setEditingScheduledVihar(null);
-    setInvitedSevikas([]);
-  };
+  const handleCancelScheduledVihar = (vihar) => {
+    showAlert({
+      type: 'WARNING',
+      title: 'Cancel this Vihar?',
+      message: `${vihar.source_name} → ${vihar.dest_name}
 
-  const inviteSummary = () => describeInviteResults(useViharStore.getState().lastInviteResults);
+Invited sevikas will be told, and the wake-up alarm will be removed.`,
+      confirmText: 'Cancel Vihar',
+      cancelText: 'Keep',
+      confirmVariant: 'maroon',
+      onConfirm: () => cancelScheduled(vihar.id),
+    });
+  };
 
   useEffect(() => {
     if (route?.params?.openCreateMode) {
@@ -458,131 +385,6 @@ export const SevakViharScreen = ({ navigation, route }) => {
       navigation.setParams({ openCreateMode: undefined });
     }
   }, [route?.params?.openCreateMode]);
-
-  const handleConfirmVihar = async () => {
-    if (sourceUpashray.id === destUpashray.id) {
-      showAlert({
-        type: 'WARNING',
-        title: 'Invalid Route',
-        message: 'Source and Destination Upashrays cannot be the same. Please choose different locations.',
-        confirmText: 'OK',
-      });
-      return;
-    }
-
-    if (creationMode === 'SCHEDULE') {
-      if (selectedDate === 'Custom Date' && !isValidFutureDate(customDate)) {
-        showAlert({
-          type: 'WARNING',
-          title: t('vihar.invalid_date_title'),
-          message: t('vihar.invalid_date_message'),
-          confirmText: 'OK',
-        });
-        return;
-      }
-
-      if (!selectedTime) {
-        showAlert({
-          type: 'WARNING',
-          title: t('vihar.invalid_time_title'),
-          message: t('vihar.invalid_time_message'),
-          confirmText: 'OK',
-        });
-        return;
-      }
-    }
-
-    const departureDate =
-      selectedDate === 'Today'
-        ? getLocalDateKey()
-        : selectedDate === 'Tomorrow'
-          ? getLocalDateKey(new Date(Date.now() + 24 * 60 * 60 * 1000))
-          : customDate;
-
-    const payload = {
-      title: `Vihar to ${destUpashray.name}`,
-      source_name: `${sourceUpashray.name} (${sourceUpashray.area})`,
-      source_lat: sourceUpashray.lat,
-      source_lng: sourceUpashray.lng,
-      dest_name: `${destUpashray.name} (${destUpashray.area})`,
-      dest_lat: destUpashray.lat,
-      dest_lng: destUpashray.lng,
-      total_distance_km: routeEstimate.distanceKm,
-      estimated_duration_mins: routeEstimate.durationMinutes,
-      city: destUpashray?.city || profile?.city || 'Surat',
-      area: destUpashray?.area || profile?.area || '',
-      notes: `Sadhviji: ${sadhvijiName.trim()} | Date: ${departureDate} | Time: ${selectedTime} | ${viharNotes.trim()}`,
-      invitePhones: invitedSevikas.map((s) => s.phone),
-    };
-
-    if (editingScheduledVihar) {
-      const success = await updateScheduledVihar(user.id, editingScheduledVihar.id, payload);
-      if (success) {
-        handleCloseCreateModal();
-        const alarmInfo = alarmService.getAlarmTime(departureDate, selectedTime);
-        showAlert({
-          type: 'SUCCESS',
-          title: 'Vihar Updated',
-          message: `Vihar updated for ${selectedDate} at ${selectedTime}.\n\n30-Minute Wake-up Alarm set for ${alarmInfo.alarmTimeString}.`,
-          confirmText: 'Done',
-          confirmVariant: 'saffron',
-        });
-      } else {
-        showAlert({
-          type: 'ERROR',
-          title: 'Vihar Update Failed',
-          message:
-            useViharStore.getState().error ||
-            'Failed to update scheduled Vihar. Please try again.',
-          confirmText: t('common.confirm'),
-          confirmVariant: 'maroon',
-        });
-      }
-    } else if (creationMode === 'NOW') {
-      const success = await startImmediateVihar(user.id, payload);
-      if (success) {
-        handleCloseCreateModal();
-        showAlert({
-          type: 'JINENDRA',
-          title: 'Jai Jinendra',
-          message: `Vihar has started. GPS tracking and women safety telemetry are now active.${inviteSummary()}`,
-          confirmText: 'Jai Jinendra',
-          confirmVariant: 'saffron',
-        });
-      } else {
-        const startError = useViharStore.getState().error;
-        showAlert({
-          type: 'ERROR',
-          title: t('vihar.start_failed_title'),
-          message: startError || t('vihar.start_failed_message'),
-          confirmText: t('common.confirm'),
-          confirmVariant: 'maroon',
-        });
-      }
-    } else {
-      const success = await scheduleFutureVihar(user.id, payload);
-      if (success) {
-        handleCloseCreateModal();
-        const alarmInfo = alarmService.getAlarmTime(departureDate, selectedTime);
-        showAlert({
-          type: 'SUCCESS',
-          title: 'Vihar Scheduled',
-          message: `Vihar scheduled for ${selectedDate} at ${selectedTime}.\n\n30-Minute Wake-up Alarm set for ${alarmInfo.alarmTimeString}.${inviteSummary()}`,
-          confirmText: 'Done',
-          confirmVariant: 'saffron',
-        });
-      } else {
-        const scheduleError = useViharStore.getState().error;
-        showAlert({
-          type: 'ERROR',
-          title: t('vihar.start_failed_title'),
-          message: scheduleError || t('vihar.start_failed_message'),
-          confirmText: t('common.confirm'),
-          confirmVariant: 'maroon',
-        });
-      }
-    }
-  };
 
   const handleStartScheduledVihar = async (viharId) => {
     const success = await startScheduled(viharId);
@@ -1164,8 +966,11 @@ export const SevakViharScreen = ({ navigation, route }) => {
                 </Text>
 
                 {scheduledVihars.map((vihar) => {
-                  const { date, time } = getScheduledDateTime(vihar.notes);
-                  const alarmInfo = alarmService.getAlarmTime(date, time);
+                  const departure = getViharDeparture(vihar);
+                  const alarmDate = getWakeupAlarmDate(departure);
+                  const alarmUpcoming = Boolean(alarmDate && alarmDate.getTime() > Date.now());
+                  const alarmOn = alarmUpcoming && !alarmOffIds.has(vihar.id);
+                  const details = parseViharNotes(vihar.notes);
                   return (
                     <View key={vihar.id} style={[styles.scheduledCard, shadows.card]}>
                       <View style={styles.scheduledCardHeader}>
@@ -1186,7 +991,7 @@ export const SevakViharScreen = ({ navigation, route }) => {
                             <Text style={styles.editButtonText}>Edit</Text>
                           </TouchableOpacity>
                           <TouchableOpacity
-                            onPress={() => cancelScheduled(vihar.id)}
+                            onPress={() => handleCancelScheduledVihar(vihar)}
                             style={styles.cancelButton}
                             accessibilityRole="button"
                             accessibilityLabel="Cancel scheduled Vihar"
@@ -1204,13 +1009,37 @@ export const SevakViharScreen = ({ navigation, route }) => {
                         {vihar.source_name} → {vihar.dest_name}
                       </Text>
 
-                      <View style={styles.alarmNoticeBox}>
-                        <Text style={styles.alarmNoticeTag}>ALARM ACTIVE</Text>
-                        <Text style={styles.alarmNoticeText}>
-                          {t('vihar.scheduled_alarm', {
-                            time: alarmInfo.alarmTimeString,
-                          })}
-                        </Text>
+                      <Text style={styles.scheduledWhenText}>
+                        {departure
+                          ? `${formatDateLabel(departure)} · ${formatTime12(departure)}`
+                          : 'Date not set'}
+                        {details.sadhvijiName
+                          ? `
+${details.sadhvijiName}${details.sadhvijiCount ? ` (${details.sadhvijiCount})` : ''}`
+                          : ''}
+                      </Text>
+
+                      <View style={[styles.alarmNoticeBox, !alarmOn && styles.alarmNoticeBoxOff]}>
+                        <View style={styles.alarmNoticeTextCol}>
+                          <Text style={styles.alarmNoticeTag}>
+                            {alarmOn ? 'WAKE-UP ALARM ON' : 'WAKE-UP ALARM OFF'}
+                          </Text>
+                          <Text style={styles.alarmNoticeText}>
+                            {!alarmUpcoming
+                              ? 'Less than 30 minutes to departure.'
+                              : alarmOn
+                                ? `Rings at ${formatTime12(alarmDate)} with sound (30 min before).`
+                                : `Tap to ring at ${formatTime12(alarmDate)}.`}
+                          </Text>
+                        </View>
+                        {alarmUpcoming ? (
+                          <Switch
+                            value={alarmOn}
+                            onValueChange={() => toggleViharAlarm(vihar)}
+                            trackColor={{ false: colors.cardBorder, true: colors.saffron }}
+                            thumbColor={alarmOn ? colors.deepMaroon : '#f4f3f4'}
+                          />
+                        ) : null}
                       </View>
 
                       <View style={styles.scheduledMetricsRow}>
@@ -1245,407 +1074,6 @@ export const SevakViharScreen = ({ navigation, route }) => {
           </>
         )}
       </ScrollView>
-
-      {/* ============================================================ */}
-      {/* VIHAR CREATION & SCHEDULING MODAL */}
-      {/* ============================================================ */}
-      <Modal
-        visible={isCreateModalOpen}
-        animationType="slide"
-        transparent
-        onRequestClose={handleCloseCreateModal}
-      >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={[
-            styles.modalOverlay,
-            Platform.OS === 'android' && Platform.Version >= 35 && keyboardHeight
-            ? { paddingBottom: keyboardHeight }
-            : null,
-          ]}
-        >
-          <View style={[styles.modalCard, shadows.elevated]}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>
-                {editingScheduledVihar
-                  ? 'Edit Scheduled Vihar'
-                  : creationMode === 'NOW'
-                    ? t('vihar.start_now_title')
-                    : t('vihar.schedule_title')}
-              </Text>
-              <TouchableOpacity
-                onPress={handleCloseCreateModal}
-                style={styles.closeBtn}
-              >
-                <Text style={styles.closeBtnText}>{t('vihar.cancel')}</Text>
-              </TouchableOpacity>
-            </View>
-
-            {/* Mode Switcher */}
-            {!editingScheduledVihar && (
-              <View style={styles.modeTabsRow}>
-                <TouchableOpacity
-                  onPress={() => setCreationMode('NOW')}
-                  style={[
-                    styles.modeTab,
-                    creationMode === 'NOW' && styles.modeTabActive,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.modeTabText,
-                      creationMode === 'NOW' && styles.modeTabTextActive,
-                    ]}
-                  >
-                    {t('vihar.start_now_tab')}
-                  </Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  onPress={() => setCreationMode('SCHEDULE')}
-                  style={[
-                    styles.modeTab,
-                    creationMode === 'SCHEDULE' && styles.modeTabActive,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.modeTabText,
-                      creationMode === 'SCHEDULE' && styles.modeTabTextActive,
-                    ]}
-                  >
-                    {t('vihar.schedule_later_tab')}
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            )}
-
-            <ScrollView
-              ref={modalScrollRef}
-              contentContainerStyle={styles.modalScroll}
-              keyboardShouldPersistTaps="handled"
-            >
-              {/* Date & Time (if Scheduled) */}
-              {creationMode === 'SCHEDULE' && (
-                <>
-                  <Text style={styles.inputLabel}>{t('vihar.departure_date')}</Text>
-                  <View style={styles.chipsRow}>
-                    {[
-                      ['Today', t('vihar.today')],
-                      ['Tomorrow', t('vihar.tomorrow')],
-                      ['Custom Date', t('vihar.custom_date')],
-                    ].map(([value, label]) => (
-                      <TouchableOpacity
-                        key={value}
-                        onPress={() => setSelectedDate(value)}
-                        style={[
-                          styles.chip,
-                          selectedDate === value && styles.chipActive,
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.chipText,
-                            selectedDate === value && styles.chipTextActive,
-                          ]}
-                        >
-                          {label}
-                        </Text>
-                      </TouchableOpacity>
-                    ))}
-                  </View>
-
-                  {selectedDate === 'Custom Date' ? (
-                    <>
-                      <Text style={styles.inputLabel}>
-                        {t('vihar.custom_date_required')}
-                      </Text>
-                      <TextInput
-                        value={customDate}
-                        onChangeText={setCustomDate}
-                        placeholder={t('vihar.custom_date_placeholder')}
-                        placeholderTextColor={colors.textMuted}
-                        keyboardType="numbers-and-punctuation"
-                        style={styles.textInputBox}
-                      />
-                    </>
-                  ) : null}
-
-                  <Text style={styles.inputLabel}>
-                    {t('vihar.departure_time')}
-                  </Text>
-                  <View style={styles.chipsRowWrap}>
-                    {availableTimePresets.map((t) => (
-                      <TouchableOpacity
-                        key={t}
-                        onPress={() => setSelectedTime(t)}
-                        style={[
-                          styles.timeChip,
-                          selectedTime === t && styles.timeChipActive,
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.timeChipText,
-                            selectedTime === t && styles.timeChipTextActive,
-                          ]}
-                        >
-                          {t}
-                        </Text>
-                      </TouchableOpacity>
-                    ))}
-                  </View>
-                  {availableTimePresets.length === 0 ? (
-                    <Text style={styles.scheduleHint}>
-                      {t('vihar.no_today_times')}
-                    </Text>
-                  ) : null}
-
-                  {/* 30-Minute Alarm Alert Notice */}
-                  <View style={styles.alarmConfigBox}>
-                    <View style={styles.alarmBadgeSmall}>
-                      <Text style={styles.alarmBadgeSmallText}>{t('vihar.alarm')}</Text>
-                    </View>
-                    <View style={styles.alarmConfigTextCol}>
-                      <Text style={styles.alarmConfigTitle}>
-                        {t('vihar.alarm_title')}
-                      </Text>
-                      <Text style={styles.alarmConfigSub}>
-                        {t('vihar.alarm_prefix')}{' '}
-                        {
-                          alarmService.getAlarmTime(selectedDate, selectedTime)
-                            .alarmTimeString
-                        }{' '}
-                        {' '}{t('vihar.alarm_suffix')}
-                      </Text>
-                    </View>
-                  </View>
-                </>
-              )}
-
-              {/* Sadhviji Bhagwant Name */}
-              <Text style={styles.inputLabel}>{t('vihar.name_label')}</Text>
-              <TextInput
-                value={sadhvijiName}
-                onChangeText={setSadhvijiName}
-                placeholder="e.g. Pujya Mayurashriji M.S."
-                placeholderTextColor={colors.textMuted}
-                style={styles.textInputBox}
-              />
-
-              {/* Source Upashray Selection */}
-              <Text style={styles.inputLabel}>{t('vihar.source_label')}</Text>
-              <TouchableOpacity
-                activeOpacity={0.8}
-                onPress={() => setIsOriginPickerOpen(true)}
-                style={styles.pickerBox}
-              >
-                <View>
-                  <Text style={styles.pickerValueTitle}>
-                    {getLocalizedUpashrayName(sourceUpashray, language)}
-                  </Text>
-                  <Text style={styles.pickerValueSub}>
-                    {sourceUpashray.address}
-                  </Text>
-                </View>
-                <Text style={styles.pickerArrow}>▼</Text>
-              </TouchableOpacity>
-
-              {/* Destination Upashray Selection */}
-              <Text style={styles.inputLabel}>
-                {t('vihar.destination_label')}
-              </Text>
-              <TouchableOpacity
-                activeOpacity={0.8}
-                onPress={() => setIsDestPickerOpen(true)}
-                style={styles.pickerBox}
-              >
-                <View>
-                  <Text style={styles.pickerValueTitle}>
-                    {getLocalizedUpashrayName(destUpashray, language)}
-                  </Text>
-                  <Text style={styles.pickerValueSub}>
-                    {destUpashray.address}
-                  </Text>
-                </View>
-                <Text style={styles.pickerArrow}>▼</Text>
-              </TouchableOpacity>
-
-              {/* Route Estimation Card */}
-              <View style={styles.estimateCard}>
-                <Text style={styles.estimateTitle}>{t('vihar.route_preview')}</Text>
-                <View style={styles.estimateRow}>
-                  <View style={styles.estimateBox}>
-                    <Text style={styles.estimateVal}>
-                      {routeEstimate.distanceKm} km
-                    </Text>
-                    <Text style={styles.estimateLbl}>{t('vihar.walking_distance')}</Text>
-                  </View>
-                  <View style={styles.estimateDivider} />
-                  <View style={styles.estimateBox}>
-                    <Text style={styles.estimateVal}>
-                      ~{routeEstimate.formattedDuration}
-                    </Text>
-                    <Text style={styles.estimateLbl}>{t('vihar.estimated_duration')}</Text>
-                  </View>
-                </View>
-              </View>
-
-              {/* Optional Notes */}
-              <Text style={styles.inputLabel}>{t('vihar.notes_label')}</Text>
-              <TextInput
-                value={viharNotes}
-                onChangeText={setViharNotes}
-                placeholder="e.g. 3 Sevaks accompanying, water break at Adajan"
-                placeholderTextColor={colors.textMuted}
-                style={[styles.textInputBox, { height: 60 }]}
-                multiline
-              />
-
-              {/* Group Vihar: other sevikas walking the same route (new Vihars only; edit uses the team card) */}
-              {!editingScheduledVihar ? (
-                <SevikaInviteInput
-                  value={invitedSevikas}
-                  onChange={setInvitedSevikas}
-                  onInputFocus={scrollModalToBottom}
-                />
-              ) : null}
-
-              {/* Submit Buttons */}
-              <View style={styles.modalBtnRow}>
-                <SecondaryButton
-                  title={t('vihar.cancel')}
-                  onPress={handleCloseCreateModal}
-                  style={styles.modalCancelBtn}
-                />
-                <PrimaryButton
-                  title={
-                    editingScheduledVihar
-                      ? 'Save Changes'
-                      : creationMode === 'NOW'
-                        ? t('vihar.start_action')
-                        : t('vihar.schedule_action')
-                  }
-                  variant="saffron"
-                  loading={isLoading}
-                  onPress={handleConfirmVihar}
-                  style={styles.modalConfirmBtn}
-                />
-              </View>
-            </ScrollView>
-          </View>
-        </KeyboardAvoidingView>
-      </Modal>
-
-      {/* UPASHRAY PICKER MODAL (ORIGIN) */}
-      <Modal
-        visible={isOriginPickerOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setIsOriginPickerOpen(false)}
-      >
-        <View style={styles.pickerModalOverlay}>
-          <View style={[styles.pickerModalCard, shadows.elevated]}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>{t('vihar.select_start')}</Text>
-              <TouchableOpacity
-                onPress={() => setIsOriginPickerOpen(false)}
-                style={styles.closeBtn}
-              >
-                <Text style={styles.closeBtnText}>{t('vihar.cancel')}</Text>
-              </TouchableOpacity>
-            </View>
-
-            <FlatList
-              data={JAIN_UPASHRAYS}
-              keyExtractor={(item) => item.id}
-              renderItem={({ item }) => {
-                const isSel = sourceUpashray.id === item.id;
-                return (
-                  <TouchableOpacity
-                    onPress={() => {
-                      setSourceUpashray(item);
-                      setIsOriginPickerOpen(false);
-                    }}
-                    style={[
-                      styles.upashrayItem,
-                      isSel && styles.upashrayItemActive,
-                    ]}
-                  >
-                    <View style={styles.upashrayTextCol}>
-                      <Text
-                        style={[
-                          styles.upashrayName,
-                          isSel && styles.upashrayNameActive,
-                        ]}
-                      >
-                        {getLocalizedUpashrayName(item, language)}
-                      </Text>
-                      <Text style={styles.upashrayAddr}>{item.address}</Text>
-                    </View>
-                    {isSel ? <Text style={styles.checkMark}>{t('vihar.selected')}</Text> : null}
-                  </TouchableOpacity>
-                );
-              }}
-            />
-          </View>
-        </View>
-      </Modal>
-
-      {/* UPASHRAY PICKER MODAL (DESTINATION) */}
-      <Modal
-        visible={isDestPickerOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setIsDestPickerOpen(false)}
-      >
-        <View style={styles.pickerModalOverlay}>
-          <View style={[styles.pickerModalCard, shadows.elevated]}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>{t('vihar.select_destination')}</Text>
-              <TouchableOpacity
-                onPress={() => setIsDestPickerOpen(false)}
-                style={styles.closeBtn}
-              >
-                <Text style={styles.closeBtnText}>{t('vihar.cancel')}</Text>
-              </TouchableOpacity>
-            </View>
-
-            <FlatList
-              data={JAIN_UPASHRAYS}
-              keyExtractor={(item) => item.id}
-              renderItem={({ item }) => {
-                const isSel = destUpashray.id === item.id;
-                return (
-                  <TouchableOpacity
-                    onPress={() => {
-                      setDestUpashray(item);
-                      setIsDestPickerOpen(false);
-                    }}
-                    style={[
-                      styles.upashrayItem,
-                      isSel && styles.upashrayItemActive,
-                    ]}
-                  >
-                    <View style={styles.upashrayTextCol}>
-                      <Text
-                        style={[
-                          styles.upashrayName,
-                          isSel && styles.upashrayNameActive,
-                        ]}
-                      >
-                        {getLocalizedUpashrayName(item, language)}
-                      </Text>
-                      <Text style={styles.upashrayAddr}>{item.address}</Text>
-                    </View>
-                    {isSel ? <Text style={styles.checkMark}>{t('vihar.selected')}</Text> : null}
-                  </TouchableOpacity>
-                );
-              }}
-            />
-          </View>
-        </View>
-      </Modal>
 
       {/* SOS Confirmation Dialog */}
       <ConfirmationDialog
@@ -2243,6 +1671,19 @@ const styles = StyleSheet.create({
     color: colors.deepMaroon,
     fontWeight: '600',
   },
+  alarmNoticeTextCol: {
+    flex: 1,
+  },
+  alarmNoticeBoxOff: {
+    backgroundColor: colors.surfaceSecondary,
+  },
+  scheduledWhenText: {
+    ...typography.caption,
+    color: colors.textSecondary,
+    fontWeight: '700',
+    marginBottom: spacing.sm,
+    lineHeight: 18,
+  },
   scheduledMetricsRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -2334,6 +1775,10 @@ const styles = StyleSheet.create({
   },
   modalScroll: {
     paddingBottom: spacing.xxl,
+  },
+  modalCardKeyboard: {
+    // Keyboard open: tighter bottom padding so more of the form fits above it.
+    paddingBottom: spacing.md,
   },
   inputLabel: {
     ...typography.caption,
