@@ -7,6 +7,7 @@ import { stationaryWatchdogService } from './stationaryWatchdogService';
 import { offlineSyncService } from './offlineSyncService';
 import { olaMapsService } from './olaMapsService';
 import { batteryService } from '../../../core/services/batteryService';
+import { viharKeepAliveService } from './viharKeepAliveService';
 
 export const GPS_STATUS = {
   ACTIVE: 'ACTIVE',
@@ -143,6 +144,8 @@ class LocationTelemetryService {
     }
 
     await this._startForegroundNotification();
+    // Wake lock + battery exemption + dead-man alarm: keeps tracking alive with the screen off.
+    await viharKeepAliveService.start(viharId);
 
     if (hasPermission) {
       this.watchId = Geolocation.watchPosition(
@@ -239,6 +242,8 @@ class LocationTelemetryService {
     routeDeviationEngine.clearRoute();
 
     if (wasTracking) await this._flushPendingBatch();
+
+    await viharKeepAliveService.stop();
 
     try {
       await notifee.stopForegroundService();
@@ -361,6 +366,7 @@ class LocationTelemetryService {
       this._queuePoint(this.lastPosition, new Date().toISOString());
     }
     this._flushPendingBatch();
+    viharKeepAliveService.heartbeat();
     this._notifyListeners();
   }
 

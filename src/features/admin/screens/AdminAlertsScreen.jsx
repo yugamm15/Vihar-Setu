@@ -29,6 +29,7 @@ import { adminService } from '../services/adminService';
 import { policeEmergencyService } from '../../vihar/services/policeEmergencyService';
 import { useAuthStore } from '../../auth/hooks/useAuthStore';
 import { ROLES } from '../../../core/constants/roles';
+import { contactService } from '../../../core/services/contactService';
 
 export const AdminAlertsScreen = ({ navigation }) => {
   const { role } = useAuthStore();
@@ -48,10 +49,16 @@ export const AdminAlertsScreen = ({ navigation }) => {
           type: em.trigger_type || 'EMERGENCY',
           severity: em.status === 'TRIGGERED' || em.status === 'ESCALATING' ? 'EMERGENCY' : 'WARNING',
           title: em.trigger_type === 'MANUAL_SOS' ? 'Manual Emergency SOS Triggered' : 'Safety Anomaly Detected',
-          message: em.resolution_notes || `Emergency alert triggered at coordinates (${em.latitude.toFixed(4)}, ${em.longitude.toFixed(4)}) with ${em.battery_percentage || 80}% battery.`,
+          message:
+            em.resolution_notes ||
+            `Emergency alert triggered${
+              Number.isFinite(Number(em.latitude)) && Number.isFinite(Number(em.longitude))
+                ? ` at (${Number(em.latitude).toFixed(4)}, ${Number(em.longitude).toFixed(4)})`
+                : ''
+            }${em.battery_percentage != null ? ` with ${em.battery_percentage}% battery` : ''}.`,
           sevakName: em.profiles?.full_name || 'Vihar Sevak',
-          phone: em.profiles?.phone || '+919876500000',
-          location: `${em.profiles?.area || 'Surat'}, ${em.profiles?.city || 'Surat'}`,
+          phone: em.profiles?.phone || null,
+          location: [em.profiles?.area, em.profiles?.city].filter(Boolean).join(', ') || 'Area not set',
           timestamp: new Date(em.triggered_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
           status: em.status === 'RESOLVED' || em.status === 'FALSE_ALARM' ? 'RESOLVED' : 'ACTIVE',
         }));
@@ -104,8 +111,11 @@ export const AdminAlertsScreen = ({ navigation }) => {
   };
 
   const handleCall = (phone, alertContext = {}) => {
-    if (!phone) return;
-    const cleanPhone = phone.replace(/[^0-9]/g, '');
+    if (!phone) {
+      contactService.call(null, "this sevika's mobile");
+      return;
+    }
+    const cleanPhone = phone.replace(/[^0-9+]/g, '');
 
     if (cleanPhone === '112' || cleanPhone === '181') {
       policeEmergencyService.dialEmergencyNumber(cleanPhone, {

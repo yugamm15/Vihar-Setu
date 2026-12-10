@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import { NavigationContainer } from '@react-navigation/native';
 import { useAuthStore } from '../features/auth/hooks/useAuthStore';
 import { realtimeBroadcastService } from '../core/services/realtimeBroadcastService';
+import { pushService } from '../features/notifications/services/pushService';
 import { AuthNavigator } from './AuthNavigator';
 import { SevakNavigator } from './SevakNavigator';
 import { ProfileSetupScreen } from '../features/auth/screens/ProfileSetupScreen';
@@ -17,6 +18,8 @@ export const AppNavigator = () => {
   useEffect(() => {
     if (isAuthenticated && user?.id) {
       realtimeBroadcastService.init(user.id);
+      // Push alerts for when the app is closed (no-op until Firebase is configured).
+      pushService.register(user.id);
     } else {
       realtimeBroadcastService.cleanup();
     }

@@ -33,6 +33,7 @@ import { ViharInvitationsCard } from '../../vihar/components/ViharInvitationsCar
 import { supabase } from '../../../core/config/supabase';
 import { SAFETY_STATUS } from '../../../core/constants/safetyStatus';
 import { t } from '../../../core/localization/i18n';
+import { contactService } from '../../../core/services/contactService';
 
 const formatViharDuration = (vihar) => {
   const start = vihar.started_at ? new Date(vihar.started_at) : null;
@@ -341,9 +342,7 @@ export const SevakHomeScreen = ({ navigation }) => {
 
             <TouchableOpacity
               activeOpacity={0.8}
-              onPress={() =>
-                Linking.openURL(`tel:${stats.deskPhone || '+919876500000'}`)
-              }
+              onPress={() => contactService.call(stats.deskPhone, 'your area admin')}
               style={[styles.homeHelplineBtn, styles.deskBg]}
               accessibilityRole="button"
               accessibilityLabel={t('home.vihar_desk')}

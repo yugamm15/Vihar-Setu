@@ -6,6 +6,7 @@ import { typography } from '../../../core/theme/typography';
 import { borderRadius, spacing } from '../../../core/theme/spacing';
 import { t } from '../../../core/localization/i18n';
 import { superAdminConfigurationService } from '../services/SuperAdminConfigurationService';
+import { HelpdeskContactCard } from '../components/HelpdeskContactCard';
 
 const categoryLabels = {
   general: 'general',
@@ -36,6 +37,7 @@ export const SuperAdminConfigurationScreen = ({ navigation }) => {
     <View style={styles.container}>
       <AppHeader title={t('super_admin.configuration.title')} subtitle={t('super_admin.configuration.subtitle')} />
       <ScrollView contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => load(true)} tintColor={colors.saffron} />}>
+        <HelpdeskContactCard onSaved={() => load(true)} />
         {result?.errors?.length ? <Text style={styles.notice}>{t('super_admin.configuration.partial_data')}</Text> : null}
         {loading ? <View style={styles.state}><ActivityIndicator size="large" color={colors.saffron} /></View> : result?.error ? (
           <View style={styles.state}><Text style={styles.error}>{t('super_admin.configuration.load_error')}</Text><TouchableOpacity onPress={() => load()}><Text style={styles.retry}>{t('common.retry')}</Text></TouchableOpacity></View>

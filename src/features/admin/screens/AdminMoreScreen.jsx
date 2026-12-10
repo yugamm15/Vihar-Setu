@@ -41,9 +41,14 @@ import { useAuthStore } from '../../auth/hooks/useAuthStore';
 import { useAlertStore } from '../../../shared/hooks/useAlertStore';
 import { adminService } from '../services/adminService';
 import { ROLES } from '../../../core/constants/roles';
+import { callCentralHelpdesk, contactService } from '../../../core/services/contactService';
 
 export const AdminMoreScreen = ({ navigation }) => {
   const { user, profile, role, logout, switchRole } = useAuthStore();
+  const [helpdesk, setHelpdesk] = useState({ name: null, phone: null });
+  useEffect(() => {
+    contactService.getCentralHelpdesk().then(setHelpdesk).catch(() => {});
+  }, []);
   const { showAlert } = useAlertStore();
 
   const [activeModal, setActiveModal] = useState(null); // 'REPORTS' | 'USERS' | 'LOGS' | 'SETTINGS' | 'SECURITY' | 'HELP' | 'ABOUT'
@@ -720,13 +725,15 @@ export const AdminMoreScreen = ({ navigation }) => {
               </View>
 
               <View style={styles.helplineBox}>
-                <Text style={styles.helplineTitle}>Surat Vihar Emergency Central Desk</Text>
+                <Text style={styles.helplineTitle}>Vihar Emergency Central Helpdesk</Text>
                 <TouchableOpacity
                   style={styles.callNowBtn}
-                  onPress={() => Linking.openURL('tel:+919876500000')}
+                  onPress={callCentralHelpdesk}
                 >
                   <PhoneIcon size={18} color="#FFFFFF" />
-                  <Text style={styles.callNowText}>Call Central Helpdesk (+91 98765 00000)</Text>
+                  <Text style={styles.callNowText}>
+                    Call Central Helpdesk{helpdesk.name ? ` · ${helpdesk.name}` : ''}
+                  </Text>
                 </TouchableOpacity>
               </View>
 

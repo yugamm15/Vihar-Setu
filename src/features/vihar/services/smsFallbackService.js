@@ -9,18 +9,22 @@ class SmsFallbackService {
    * @param {string} viharName - Vihar destination
    */
   async sendEmergencySmsFallback({
-    phoneNumber = '9876543211',
-    coords = { latitude: 21.1959, longitude: 72.7933 },
+    phoneNumber,
+    coords,
     sevakName = 'Vihar Sevika',
     viharName = 'Upashray Vihar',
   }) {
-    const lat = coords?.latitude || 21.1959;
-    const lng = coords?.longitude || 72.7933;
-    const mapsUrl = `https://maps.google.com/?q=${lat},${lng}`;
+    if (!String(phoneNumber || '').replace(/\D/g, '')) {
+      return { success: false, error: 'No phone number to send the SMS to.' };
+    }
+    const lat = Number(coords?.latitude);
+    const lng = Number(coords?.longitude);
+    const mapsUrl =
+      Number.isFinite(lat) && Number.isFinite(lng) ? `https://maps.google.com/?q=${lat},${lng}` : 'location unavailable';
     
     const message = `EMERGENCY ALERT: ${sevakName} triggered SOS during Vihar to ${viharName}. Last known GPS: ${mapsUrl} (Sent via Vihar Setu SMS Fallback)`;
 
-    const cleanPhone = (phoneNumber || '9876543211').replace(/[^0-9+]/g, '');
+    const cleanPhone = String(phoneNumber).replace(/[^0-9+]/g, '');
     const encodedBody = encodeURIComponent(message);
 
     const separator = Platform.OS === 'ios' ? '&' : '?';

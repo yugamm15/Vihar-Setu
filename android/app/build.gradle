@@ -69,3 +69,12 @@ dependencies {
     }
 }
 
+
+// Firebase Cloud Messaging (push alerts that reach a closed app).
+// Applied only once android/app/google-services.json from the Firebase console is present,
+// so the app still builds (without push) before Firebase is set up.
+if (file("google-services.json").exists()) {
+    apply plugin: "com.google.gms.google-services"
+} else {
+    logger.warn("google-services.json not found: building WITHOUT push notifications.")
+}

@@ -12,13 +12,13 @@ class PoliceEmergencyService {
    * Dial emergency number with logging
    */
   async dialEmergencyNumber(number, { userId, viharId, latitude, longitude, batteryPercentage, notes = '' }) {
-    const cleanNumber = number.replace(/[^0-9]/g, '');
+    const cleanNumber = String(number || '').replace(/[^0-9+]/g, '');
     const telUrl = `tel:${cleanNumber}`;
 
     // 1. Log event immediately into route_events and notifications
     try {
       const now = new Date().toISOString();
-      const message = `EMERGENCY CALL: Dialed ${cleanNumber} (${cleanNumber === '112' ? 'Police Dispatch' : 'Women Helpline'}) at (${latitude?.toFixed?.(4) || 'N/A'}, ${longitude?.toFixed?.(4) || 'N/A'})`;
+      const message = `EMERGENCY CALL: Dialed ${cleanNumber} (${cleanNumber === '112' ? 'Police Dispatch' : cleanNumber === '181' ? 'Women Helpline' : 'Contact'}) at (${latitude?.toFixed?.(4) || 'N/A'}, ${longitude?.toFixed?.(4) || 'N/A'})`;
 
       if (viharId) {
         const routePayload = {

@@ -18,6 +18,7 @@ public class BatteryPackage implements ReactPackage {
     public List<NativeModule> createNativeModules(ReactApplicationContext reactContext) {
         List<NativeModule> modules = new ArrayList<>();
         modules.add(new BatteryModule(reactContext));
+        modules.add(new ViharKeepAliveModule(reactContext));
         return modules;
     }
 

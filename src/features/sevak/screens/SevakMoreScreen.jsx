@@ -33,6 +33,7 @@ import { useAlertStore } from '../../../shared/hooks/useAlertStore';
 import { getAppLanguage, t } from '../../../core/localization/i18n';
 import { SimulationScreen } from '../../simulation/screens/SimulationScreen';
 import { ROLES } from '../../../core/constants/roles';
+import { callAreaAdmin } from '../../../core/services/contactService';
 
 export const SevakMoreScreen = ({ navigation }) => {
   const { profile, logout, changeLanguage, language, switchRole, availableRoles = [], refreshRoles } = useAuthStore();
@@ -70,7 +71,7 @@ export const SevakMoreScreen = ({ navigation }) => {
   };
 
   const handleCallHelpline = () => {
-    Linking.openURL('tel:+919876500000');
+    callAreaAdmin(profile?.area);
   };
 
   const confirmLogout = () => {

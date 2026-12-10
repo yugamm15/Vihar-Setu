@@ -59,6 +59,8 @@ import { locationTelemetryService, GPS_STATUS } from '../../vihar/services/locat
 import { offlineSyncService } from '../../vihar/services/offlineSyncService';
 import { routeDeviationEngine, DEVIATION_STATUS } from '../../vihar/services/routeDeviationEngine';
 import { t } from '../../../core/localization/i18n';
+import { callAreaAdmin, contactService, isUsablePhone } from '../../../core/services/contactService';
+import { smsFallbackService } from '../../vihar/services/smsFallbackService';
 
 export const SevakViharScreen = ({ navigation, route }) => {
   const { user, profile, language } = useAuthStore();
@@ -283,6 +285,40 @@ export const SevakViharScreen = ({ navigation, route }) => {
   }, [showHeartbeatModal]);
 
   // Auto-escalation if heartbeat is missed
+  // SOS could not reach the server (usually no internet): offer an SMS with the live
+  // location to the real area admin, else the sevika's own emergency contact.
+  const showSosFailedWithSmsFallback = async () => {
+    const { phone: adminPhone, isHelpdesk } = await contactService.getBestAdminContact(profile?.area);
+    const smsTo = adminPhone || (isUsablePhone(profile?.emergency_contact_phone) ? profile.emergency_contact_phone : null);
+    const reason = useViharStore.getState().error || t('vihar.sos_failed_message');
+    if (!smsTo) {
+      showAlert({
+        type: 'ERROR',
+        title: t('vihar.sos_failed_title'),
+        message: `${reason}\n\nCall 112 (Police) or 181 (Abhayam) now.`,
+        confirmText: t('common.confirm'),
+        confirmVariant: 'emergency',
+      });
+      return;
+    }
+    showAlert({
+      type: 'ERROR',
+      title: t('vihar.sos_failed_title'),
+      message: `${reason}\n\nSend an SMS with your live location to ${adminPhone ? (isHelpdesk ? 'the central helpdesk' : 'your area admin') : 'your emergency contact'} (${smsTo})?`,
+      confirmText: 'Send SMS',
+      cancelText: t('common.cancel'),
+      confirmVariant: 'emergency',
+      onConfirm: () => {
+        smsFallbackService.sendEmergencySmsFallback({
+          phoneNumber: smsTo,
+          coords: telemetry.lastPosition || null,
+          sevakName: profile?.full_name || 'Vihar Sevika',
+          viharName: activeVihar?.dest_name || activeVihar?.title || 'Vihar',
+        });
+      },
+    });
+  };
+
   const handleAutoHeartbeatEscalate = async () => {
     setShowHeartbeatModal(false);
     if (!user?.id) return;
@@ -290,21 +326,15 @@ export const SevakViharScreen = ({ navigation, route }) => {
     const emergency = await triggerEmergency({
       userId: user.id,
       viharId: activeVihar?.id,
-      latitude: telemetry.lastPosition?.latitude ?? activeVihar?.source_lat ?? 21.1959,
-      longitude: telemetry.lastPosition?.longitude ?? activeVihar?.source_lng ?? 72.7933,
-      batteryPercentage: telemetry.batteryPercentage || 100,
+      latitude: telemetry.lastPosition?.latitude ?? activeVihar?.source_lat ?? null,
+      longitude: telemetry.lastPosition?.longitude ?? activeVihar?.source_lng ?? null,
+      batteryPercentage: telemetry.batteryPercentage ?? null,
       triggerType: 'HEARTBEAT_MISSED',
       notes: 'Automated Women Safety Alert: Periodic Safety Heartbeat check was missed during Vihar',
     });
 
     if (!emergency) {
-      showAlert({
-        type: 'ERROR',
-        title: t('vihar.sos_failed_title'),
-        message: useViharStore.getState().error || t('vihar.sos_failed_message'),
-        confirmText: t('common.confirm'),
-        confirmVariant: 'emergency',
-      });
+      showSosFailedWithSmsFallback();
       return;
     }
 
@@ -408,21 +438,15 @@ Invited sevikas will be told, and the wake-up alarm will be removed.`,
     const emergency = await triggerEmergency({
       userId: user.id,
       viharId: activeVihar?.id,
-      latitude: telemetry.lastPosition?.latitude ?? activeVihar?.source_lat ?? 21.1959,
-      longitude: telemetry.lastPosition?.longitude ?? activeVihar?.source_lng ?? 72.7933,
-      batteryPercentage: telemetry.batteryPercentage || 100,
+      latitude: telemetry.lastPosition?.latitude ?? activeVihar?.source_lat ?? null,
+      longitude: telemetry.lastPosition?.longitude ?? activeVihar?.source_lng ?? null,
+      batteryPercentage: telemetry.batteryPercentage ?? null,
       triggerType: 'MANUAL_SOS',
       notes: 'Immediate women safety assistance requested during Vihar seva in Surat',
     });
 
     if (!emergency) {
-      showAlert({
-        type: 'ERROR',
-        title: t('vihar.sos_failed_title'),
-        message: useViharStore.getState().error || t('vihar.sos_failed_message'),
-        confirmText: t('common.confirm'),
-        confirmVariant: 'emergency',
-      });
+      showSosFailedWithSmsFallback();
       return;
     }
 
@@ -924,7 +948,7 @@ Invited sevikas will be told, and the wake-up alarm will be removed.`,
                 </TouchableOpacity>
                 <TouchableOpacity
                   activeOpacity={0.8}
-                  onPress={() => Linking.openURL('tel:+919876500000')}
+                  onPress={() => callAreaAdmin(profile?.area)}
                   style={styles.idleHelplineChip}
                 >
                   <Text style={styles.idleHelplineText}>{t('home.vihar_desk')}</Text>

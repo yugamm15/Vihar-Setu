@@ -3,6 +3,7 @@ import { AppRegistry } from 'react-native';
 import notifee from '@notifee/react-native';
 import App from './App';
 import { viharAlarmService } from './src/features/vihar/services/viharAlarmService';
+import { registerPushBackgroundHandler } from './src/features/notifications/services/pushService';
 import { name as appName } from './app.json';
 
 // Keeps the Android foreground service alive while a vihar is being tracked.
@@ -13,5 +14,8 @@ notifee.registerForegroundService(() => new Promise(() => {}));
 notifee.onBackgroundEvent(async (event) => {
   await viharAlarmService.handleEvent(event);
 });
+
+// Push alerts while the app is closed (FCM). No-op until google-services.json is added.
+registerPushBackgroundHandler();
 
 AppRegistry.registerComponent(appName, () => App);

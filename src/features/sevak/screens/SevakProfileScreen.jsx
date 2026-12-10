@@ -38,6 +38,7 @@ import { SAFETY_STATUS } from '../../../core/constants/safetyStatus';
 import { SURAT_AREAS, BLOOD_GROUPS } from '../../../core/constants/locations';
 import { AVATAR_PRESETS } from '../../profile/constants/avatarPresets';
 import { t } from '../../../core/localization/i18n';
+import { contactService } from '../../../core/services/contactService';
 
 const LANGUAGES = [
   { code: 'gu', label: 'ગુજરાતી' },
@@ -67,16 +68,16 @@ export const SevakProfileScreen = () => {
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [fullName, setFullName] = useState(profile?.full_name || 'Vihar Sevika');
   const [city, setCity] = useState(profile?.city || 'Surat');
-  const [area, setArea] = useState(profile?.area || 'Adajan');
-  const [age, setAge] = useState(profile?.age ? String(profile.age) : '35');
+  const [area, setArea] = useState(profile?.area || '');
+  const [age, setAge] = useState(profile?.age ? String(profile.age) : '');
   const [gender, setGender] = useState(profile?.gender || 'Female');
   const [emergencyName, setEmergencyName] = useState(
     getEmergencyContactName(profile)
   );
   const [emergencyPhone, setEmergencyPhone] = useState(
-    profile?.emergency_contact_phone || '9876543211'
+    profile?.emergency_contact_phone || ''
   );
-  const [bloodGroup, setBloodGroup] = useState(profile?.blood_group || 'B+');
+  const [bloodGroup, setBloodGroup] = useState(profile?.blood_group || '');
   const [interestedInAdmin, setInterestedInAdmin] = useState(
     Boolean(profile?.interested_in_administrator)
   );
@@ -108,12 +109,12 @@ export const SevakProfileScreen = () => {
   const openEditModal = () => {
     setFullName(profile?.full_name || 'Vihar Sevika');
     setCity('Surat');
-    setArea(profile?.area || 'Adajan');
-    setAge(profile?.age ? String(profile.age) : '35');
+    setArea(profile?.area || '');
+    setAge(profile?.age ? String(profile.age) : '');
     setGender(profile?.gender || 'Female');
     setEmergencyName(getEmergencyContactName(profile));
-    setEmergencyPhone(profile?.emergency_contact_phone || '9876543211');
-    setBloodGroup(profile?.blood_group || 'B+');
+    setEmergencyPhone(profile?.emergency_contact_phone || '');
+    setBloodGroup(profile?.blood_group || '');
     setInterestedInAdmin(Boolean(profile?.interested_in_administrator));
     setSaveSuccessMsg('');
     setIsEditModalOpen(true);
@@ -250,9 +251,7 @@ export const SevakProfileScreen = () => {
   };
 
   const handleCallEmergency = (phone) => {
-    if (!phone) return;
-    const cleanPhone = phone.replace(/[^0-9]/g, '');
-    Linking.openURL(`tel:${cleanPhone}`);
+    contactService.call(phone, 'your emergency contact');
   };
 
   const formatJoinedDate = (dateString) => {
@@ -451,7 +450,7 @@ export const SevakProfileScreen = () => {
           <TouchableOpacity
             activeOpacity={0.85}
             onPress={() =>
-              handleCallEmergency(profile?.emergency_contact_phone || '9876543211')
+              handleCallEmergency(profile?.emergency_contact_phone)
             }
             style={styles.quickCallBtn}
           >

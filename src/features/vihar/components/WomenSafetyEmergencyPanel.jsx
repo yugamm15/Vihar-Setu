@@ -1,12 +1,5 @@
-import React, { useState } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  TouchableOpacity,
-  Linking,
-  Platform,
-} from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, Share } from 'react-native';
 import { colors } from '../../../core/theme/colors';
 import { typography } from '../../../core/theme/typography';
 import { borderRadius, shadows, spacing } from '../../../core/theme/spacing';
@@ -20,6 +13,8 @@ import {
   WomenSafetyShieldIcon,
 } from '../../../shared/components/CustomSvgIcons';
 import { policeEmergencyService } from '../services/policeEmergencyService';
+import { locationTelemetryService } from '../services/locationTelemetryService';
+import { contactService, isUsablePhone } from '../../../core/services/contactService';
 
 export const WomenSafetyEmergencyPanel = ({
   activeVihar,
@@ -31,28 +26,53 @@ export const WomenSafetyEmergencyPanel = ({
   isStrobeActive = false,
   onToggleStrobe,
 }) => {
-  const [copiedCoords, setCopiedCoords] = useState(false);
+  const [sharedCoords, setSharedCoords] = useState(false);
+  const [deskContact, setDeskContact] = useState({ phone: null, name: null });
 
-  const latitude = activeEmergency?.latitude || activeVihar?.source_lat || 21.1959;
-  const longitude = activeEmergency?.longitude || activeVihar?.source_lng || 72.7933;
-  const emergencyPhone = profile?.emergency_contact_phone || '+919876543210';
+  // Real values only: live GPS fix first, then the SOS record, then the Vihar start point.
+  const live = locationTelemetryService.lastPosition;
+  const latitude = Number(live?.latitude ?? activeEmergency?.latitude ?? activeVihar?.source_lat);
+  const longitude = Number(live?.longitude ?? activeEmergency?.longitude ?? activeVihar?.source_lng);
+  const hasCoords = Number.isFinite(latitude) && Number.isFinite(longitude);
+  const accuracy = Number(live?.accuracy);
+  const battery = activeEmergency?.battery_percentage ?? locationTelemetryService.batteryPercentage;
+  const emergencyPhone = isUsablePhone(profile?.emergency_contact_phone) ? profile.emergency_contact_phone : null;
   const emergencyName = profile?.emergency_contact_name || 'Emergency Contact';
 
-  const handleCall = (number) => {
-    if (!number) return;
+  useEffect(() => {
+    let alive = true;
+    contactService.getBestAdminContact(profile?.area).then((c) => alive && setDeskContact(c));
+    return () => {
+      alive = false;
+    };
+  }, [profile?.area]);
+
+  const handleCall = (number, who) => {
+    if (!isUsablePhone(number)) {
+      contactService.call(null, who);
+      return;
+    }
     policeEmergencyService.dialEmergencyNumber(number, {
       userId: profile?.id,
       viharId: activeVihar?.id,
-      latitude,
-      longitude,
-      batteryPercentage: activeEmergency?.battery_percentage || 88,
+      latitude: hasCoords ? latitude : null,
+      longitude: hasCoords ? longitude : null,
+      batteryPercentage: typeof battery === 'number' ? battery : null,
       notes: `Direct call initiated from emergency panel to ${number}`,
     });
   };
 
-  const handleCopyCoords = () => {
-    setCopiedCoords(true);
-    setTimeout(() => setCopiedCoords(false), 3000);
+  const handleShareCoords = async () => {
+    if (!hasCoords) return;
+    try {
+      await Share.share({
+        message: `EMERGENCY – ${profile?.full_name || 'Vihar Sevika'} needs help during Vihar. Live location: https://maps.google.com/?q=${latitude},${longitude}`,
+      });
+      setSharedCoords(true);
+      setTimeout(() => setSharedCoords(false), 3000);
+    } catch {
+      // user closed the share sheet
+    }
   };
 
   return (
@@ -65,7 +85,7 @@ export const WomenSafetyEmergencyPanel = ({
         <View style={styles.beaconTextCol}>
           <Text style={styles.beaconTitle}>CRITICAL EMERGENCY SOS ACTIVE</Text>
           <Text style={styles.beaconSub}>
-            Live Telemetry Broadcasted to Surat Vihar Safety Control Room
+            Live location is being sent to your area admin
           </Text>
         </View>
       </View>
@@ -76,29 +96,31 @@ export const WomenSafetyEmergencyPanel = ({
           <View style={styles.telemetryCol}>
             <Text style={styles.telemetryLabel}>GPS COORDINATES</Text>
             <Text style={styles.telemetryCoords}>
-              {latitude.toFixed(4)}° N, {longitude.toFixed(4)}° E
+              {hasCoords ? `${latitude.toFixed(5)}° N, ${longitude.toFixed(5)}° E` : 'Waiting for GPS…'}
             </Text>
           </View>
           <TouchableOpacity
             activeOpacity={0.8}
-            onPress={handleCopyCoords}
+            onPress={handleShareCoords}
+            disabled={!hasCoords}
             style={styles.copyCoordsBtn}
           >
             <Text style={styles.copyCoordsText}>
-              {copiedCoords ? 'COPIED' : 'SHARE GPS'}
+              {sharedCoords ? 'SHARED' : 'SHARE GPS'}
             </Text>
           </TouchableOpacity>
         </View>
 
         <View style={styles.telemetryPillsRow}>
           <View style={styles.telemetryPill}>
-            <Text style={styles.pillText}>GPS: High Accuracy (±4m)</Text>
+            <Text style={styles.pillText}>
+              GPS: {Number.isFinite(accuracy) ? `±${Math.round(accuracy)} m` : 'searching'}
+            </Text>
           </View>
           <View style={styles.telemetryPill}>
-            <Text style={styles.pillText}>Battery: {activeEmergency?.battery_percentage || 88}%</Text>
-          </View>
-          <View style={styles.telemetryPill}>
-            <Text style={styles.pillText}>Surat Safe Corridor</Text>
+            <Text style={styles.pillText}>
+              Battery: {typeof battery === 'number' ? `${battery}%` : '—'}
+            </Text>
           </View>
         </View>
       </View>
@@ -110,7 +132,7 @@ export const WomenSafetyEmergencyPanel = ({
         {/* 112 Police Control */}
         <TouchableOpacity
           activeOpacity={0.85}
-          onPress={() => handleCall('112')}
+          onPress={() => handleCall('112', 'Police')}
           style={[styles.dialerCard, styles.dialerPolice]}
         >
           <View style={styles.dialerIconWrap}>
@@ -126,7 +148,7 @@ export const WomenSafetyEmergencyPanel = ({
         {/* 181 Abhayam Women Helpline Gujarat */}
         <TouchableOpacity
           activeOpacity={0.85}
-          onPress={() => handleCall('181')}
+          onPress={() => handleCall('181', 'Abhayam')}
           style={[styles.dialerCard, styles.dialerAbhayam]}
         >
           <View style={styles.dialerIconWrap}>
@@ -142,15 +164,19 @@ export const WomenSafetyEmergencyPanel = ({
         {/* Surat Vihar Central Desk */}
         <TouchableOpacity
           activeOpacity={0.85}
-          onPress={() => handleCall('+919876500000')}
+          onPress={() => handleCall(deskContact.phone, 'your area admin')}
           style={[styles.dialerCard, styles.dialerViharDesk]}
         >
           <View style={styles.dialerIconWrap}>
             <PhoneIcon size={20} color="#FFFFFF" />
           </View>
           <View style={styles.dialerTextCol}>
-            <Text style={styles.dialerTitle}>SURAT VIHAR DESK</Text>
-            <Text style={styles.dialerSub}>Central Sangha Volunteers</Text>
+            <Text style={styles.dialerTitle}>{deskContact.isHelpdesk ? 'CENTRAL HELPDESK' : 'AREA ADMIN'}</Text>
+            <Text style={styles.dialerSub}>
+              {deskContact.phone
+                ? `${deskContact.name || profile?.area || 'Vihar desk'} · ${deskContact.phone}`
+                : 'Number not added yet'}
+            </Text>
           </View>
           <Text style={styles.callActionText}>TAP TO CALL</Text>
         </TouchableOpacity>
@@ -158,7 +184,7 @@ export const WomenSafetyEmergencyPanel = ({
         {/* Registered Emergency Contact */}
         <TouchableOpacity
           activeOpacity={0.85}
-          onPress={() => handleCall(emergencyPhone)}
+          onPress={() => handleCall(emergencyPhone, 'your emergency contact')}
           style={[styles.dialerCard, styles.dialerFamily]}
         >
           <View style={styles.dialerIconWrap}>
@@ -166,7 +192,7 @@ export const WomenSafetyEmergencyPanel = ({
           </View>
           <View style={styles.dialerTextCol}>
             <Text style={styles.dialerTitle}>{emergencyName.toUpperCase()}</Text>
-            <Text style={styles.dialerSub}>{emergencyPhone}</Text>
+            <Text style={styles.dialerSub}>{emergencyPhone || 'Add it in your Profile'}</Text>
           </View>
           <Text style={styles.callActionText}>TAP TO CALL</Text>
         </TouchableOpacity>

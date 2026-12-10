@@ -4,6 +4,7 @@ import { storage } from '../../../core/storage/asyncStorage';
 import { setAppLanguage, loadStoredLanguage } from '../../../core/localization/i18n';
 import { ROLES } from '../../../core/constants/roles';
 import { viharAlarmService } from '../../vihar/services/viharAlarmService';
+import { pushService } from '../../notifications/services/pushService';
 
 export const useAuthStore = create((set, get) => ({
   user: null,
@@ -310,6 +311,8 @@ export const useAuthStore = create((set, get) => ({
   logout: async () => {
     // Wake-up alarms belong to this sevika's Vihars; don't ring for the next user.
     await viharAlarmService.cancelAll().catch(() => {});
+    // Stop pushing this user's alerts to this phone (needs the session, so before signOut).
+    await pushService.unregister().catch(() => {});
     await authService.signOut();
     await storage.removeItem('auth_user');
     await storage.removeItem('auth_profile');

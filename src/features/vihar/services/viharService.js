@@ -497,9 +497,9 @@ export const viharService = {
   async triggerEmergencySOS({
     userId,
     viharId = null,
-    latitude = 21.1959,
-    longitude = 72.7933,
-    batteryPercentage = 85,
+    latitude = null,
+    longitude = null,
+    batteryPercentage = null,
     triggerType = 'MANUAL_SOS', // 'MANUAL_SOS' | 'AUTOMATIC_DEVIATION' | 'STATIONARY_TIMEOUT' | 'FALL_DETECTED'
     notes = 'Immediate safety assistance requested during Vihar seva',
   }) {
@@ -512,9 +512,10 @@ export const viharService = {
         vihar_id: viharId || null,
         status: 'TRIGGERED',
         trigger_type: triggerType,
-        latitude: latitude,
-        longitude: longitude,
-        battery_percentage: batteryPercentage,
+        // Never invent a location: null means "no GPS fix yet" (admins see the last live ping).
+        latitude: Number.isFinite(Number(latitude)) && latitude !== null ? Number(latitude) : null,
+        longitude: Number.isFinite(Number(longitude)) && longitude !== null ? Number(longitude) : null,
+        battery_percentage: Number.isFinite(Number(batteryPercentage)) && batteryPercentage !== null ? Math.round(Number(batteryPercentage)) : null,
         resolution_notes: notes,
         triggered_at: new Date().toISOString(),
       };

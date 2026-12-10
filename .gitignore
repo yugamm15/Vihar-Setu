@@ -43,3 +43,10 @@ local.properties
 Thumbs.db
 
 *.idsig
+
+# Firebase service-account private keys (never commit)
+*firebase-adminsdk*.json
+*service-account*.json
+# Local push setup helpers (contain secrets, never commit)
+*.local.sql
+*.local.txt
