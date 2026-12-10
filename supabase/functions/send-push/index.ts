@@ -15,6 +15,48 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.4';
 
 type ServiceAccount = { project_id: string; client_email: string; private_key: string };
 
+/**
+ * Accepts the Firebase service-account key however it was pasted into the dashboard:
+ * plain JSON, JSON whose "\n" escapes became real line breaks, JSON wrapped in quotes,
+ * or base64. Returns an error message (never the key) when it cannot be read.
+ */
+function parseServiceAccount(raw: string | undefined): ServiceAccount | string {
+  let text = (raw || '').trim();
+  if (!text) return 'FCM_SERVICE_ACCOUNT secret is not set on this function';
+  if (text.startsWith('"')) {
+    try {
+      const inner = JSON.parse(text);
+      if (typeof inner === 'string') text = inner.trim();
+    } catch {
+      text = text.slice(1, -1).trim();
+    }
+  } else if (text.startsWith("'") && text.endsWith("'")) {
+    text = text.slice(1, -1).trim();
+  }
+  if (!text.startsWith('{')) {
+    try {
+      text = atob(text).trim();
+    } catch {
+      return 'FCM_SERVICE_ACCOUNT is not JSON (paste the whole service-account .json file)';
+    }
+  }
+  const attempts = [text, text.replace(/\r?\n/g, '\\n')];
+  for (const candidate of attempts) {
+    try {
+      let parsed = JSON.parse(candidate);
+      if (typeof parsed === 'string') parsed = JSON.parse(parsed);
+      if (parsed?.client_email && parsed?.private_key && parsed?.project_id) {
+        parsed.private_key = String(parsed.private_key).replace(/\\n/g, '\n');
+        return parsed as ServiceAccount;
+      }
+      return 'FCM_SERVICE_ACCOUNT JSON is missing client_email / private_key / project_id';
+    } catch {
+      // try the next form
+    }
+  }
+  return `FCM_SERVICE_ACCOUNT is not valid JSON (got ${text.length} characters; expected about 2300)`;
+}
+
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
@@ -78,17 +120,17 @@ async function getGoogleAccessToken(sa: ServiceAccount): Promise<string> {
 Deno.serve(async (req: Request) => {
   if (req.method !== 'POST') return json({ error: 'POST only' }, 405);
 
-  const expected = Deno.env.get('PUSH_WEBHOOK_SECRET');
-  if (!expected || req.headers.get('x-push-secret') !== expected) {
+  // Trim: values pasted into the dashboard often carry a stray space or line break.
+  const expected = (Deno.env.get('PUSH_WEBHOOK_SECRET') || '').trim();
+  if (!expected) {
+    return json({ error: 'PUSH_WEBHOOK_SECRET is not set on this function' }, 500);
+  }
+  if ((req.headers.get('x-push-secret') || '').trim() !== expected) {
     return json({ error: 'unauthorized' }, 401);
   }
 
-  let sa: ServiceAccount;
-  try {
-    sa = JSON.parse(Deno.env.get('FCM_SERVICE_ACCOUNT') || '');
-  } catch {
-    return json({ error: 'FCM_SERVICE_ACCOUNT secret missing or not JSON' }, 500);
-  }
+  const sa = parseServiceAccount(Deno.env.get('FCM_SERVICE_ACCOUNT'));
+  if (typeof sa === 'string') return json({ error: sa }, 500);
 
   const { notification_id } = await req.json().catch(() => ({}));
   if (!notification_id) return json({ error: 'notification_id required' }, 400);
