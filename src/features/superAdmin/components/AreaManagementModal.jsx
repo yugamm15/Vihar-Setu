@@ -19,6 +19,7 @@ import {
   UserIcon,
 } from '../../../shared/components/CustomSvgIcons';
 import { superAdminAreaService } from '../services/superAdminAreaService';
+import { sanitizePhoneInput, isValidIndianMobile } from '../../../shared/utils/numberInput';
 
 export const AreaManagementModal = ({ visible, onClose, isSuperAdmin = false }) => {
   const [areas, setAreas] = useState([]);
@@ -70,6 +71,10 @@ export const AreaManagementModal = ({ visible, onClose, isSuperAdmin = false }) 
   const handleCreateArea = async () => {
     if (!newAreaName.trim()) {
       setErrorMsg('Area / Sector Name is compulsory.');
+      return;
+    }
+    if (adminPhone && !isValidIndianMobile(adminPhone)) {
+      setErrorMsg('Admin phone must be a valid 10-digit mobile number (starting with 6-9).');
       return;
     }
     setIsCreating(true);
@@ -225,7 +230,7 @@ export const AreaManagementModal = ({ visible, onClose, isSuperAdmin = false }) 
                 <TextInput
                   style={styles.input}
                   value={adminPhone}
-                  onChangeText={setAdminPhone}
+                  onChangeText={(v) => setAdminPhone(sanitizePhoneInput(v))}
                   placeholder="e.g. 9876543210"
                   keyboardType="phone-pad"
                   placeholderTextColor={colors.textMuted}

@@ -6,6 +6,7 @@ import { typography } from '../../../core/theme/typography';
 import { borderRadius, spacing } from '../../../core/theme/spacing';
 import { t } from '../../../core/localization/i18n';
 import { superAdminConfigurationService } from '../services/SuperAdminConfigurationService';
+import { sanitizeDecimalInput, isValidPositiveNumber } from '../../../shared/utils/numberInput';
 
 export const SuperAdminConfigurationDetailsScreen = ({ route, navigation }) => {
   const [result, setResult] = useState(null);
@@ -23,6 +24,10 @@ export const SuperAdminConfigurationDetailsScreen = ({ route, navigation }) => {
   useEffect(() => { load(); }, [load]);
   const setting = result?.data?.setting;
   const save = () => {
+    if (!isValidPositiveNumber(value)) {
+      Alert.alert(t('super_admin.management.error_title'), 'Please enter a valid positive number.');
+      return;
+    }
     Alert.alert(t('super_admin.management.confirm_title'), t('super_admin.management.saved'), [
       { text: t('super_admin.management.cancel'), style: 'cancel' },
       { text: t('super_admin.management.confirm'), onPress: async () => {
@@ -44,7 +49,7 @@ export const SuperAdminConfigurationDetailsScreen = ({ route, navigation }) => {
             <Text style={styles.key}>{setting.key}</Text>
             <Text style={styles.label}>{t('super_admin.configuration.description')}</Text><Text style={styles.text}>{setting.description || t('super_admin.configuration.no_description')}</Text>
             <Text style={styles.label}>{t('super_admin.configuration.value')}</Text><Text style={styles.text}>{setting.value}</Text>
-            {!setting.redacted ? <><TextInput value={value} onChangeText={setValue} keyboardType="numeric" style={styles.input} /><TouchableOpacity disabled={saving} style={styles.save} onPress={save}><Text style={styles.saveText}>{t('super_admin.management.confirm')}</Text></TouchableOpacity></> : null}
+            {!setting.redacted ? <><TextInput value={value} onChangeText={(v) => setValue(sanitizeDecimalInput(v))} keyboardType="decimal-pad" style={styles.input} /><TouchableOpacity disabled={saving} style={styles.save} onPress={save}><Text style={styles.saveText}>{t('super_admin.management.confirm')}</Text></TouchableOpacity></> : null}
             {setting.redacted ? <Text style={styles.notice}>{t('super_admin.configuration.redacted')}</Text> : null}
             <Text style={styles.label}>{t('super_admin.configuration.data_type')}</Text><Text style={styles.text}>{setting.dataType}</Text>
             <Text style={styles.label}>{t('super_admin.configuration.updated')}</Text><Text style={styles.text}>{setting.updated_at ? new Date(setting.updated_at).toLocaleString('en-IN') : '—'}</Text>

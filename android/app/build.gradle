@@ -10,6 +10,13 @@ react {
 def enableProguardInReleaseBuilds = false
 def jscFlavor = 'org.webkit:android-jsc:+'
 
+def releaseKeystore = null
+def releaseKeystoreFile = rootProject.file("keystore.properties")
+if (releaseKeystoreFile.exists()) {
+    releaseKeystore = new Properties()
+    releaseKeystoreFile.withInputStream { releaseKeystore.load(it) }
+}
+
 android {
     ndkVersion rootProject.ext.ndkVersion
     buildToolsVersion rootProject.ext.buildToolsVersion
@@ -20,8 +27,8 @@ android {
         applicationId "com.viharsetu"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0.0"
+        versionCode 2
+        versionName "1.0.1"
     }
 
     signingConfigs {
@@ -31,6 +38,16 @@ android {
             keyAlias 'androiddebugkey'
             keyPassword 'android'
         }
+        // Private release key: android/keystore.properties (git-ignored). Without it,
+        // release builds fall back to the debug key so the project still builds.
+        if (releaseKeystore != null) {
+            release {
+                storeFile file(releaseKeystore['storeFile'])
+                storePassword releaseKeystore['storePassword']
+                keyAlias releaseKeystore['keyAlias']
+                keyPassword releaseKeystore['keyPassword']
+            }
+        }
     }
 
     buildTypes {
@@ -38,7 +55,7 @@ android {
             signingConfig signingConfigs.debug
         }
         release {
-            signingConfig signingConfigs.debug
+            signingConfig releaseKeystore != null ? signingConfigs.release : signingConfigs.debug
             minifyEnabled enableProguardInReleaseBuilds
             proguardFiles getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro"
         }

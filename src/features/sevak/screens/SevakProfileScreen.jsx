@@ -39,6 +39,7 @@ import { SURAT_AREAS, BLOOD_GROUPS } from '../../../core/constants/locations';
 import { AVATAR_PRESETS } from '../../profile/constants/avatarPresets';
 import { t } from '../../../core/localization/i18n';
 import { contactService } from '../../../core/services/contactService';
+import { sanitizePhoneInput, sanitizeIntegerInput, isValidIndianMobile } from '../../../shared/utils/numberInput';
 
 const LANGUAGES = [
   { code: 'gu', label: 'ગુજરાતી' },
@@ -113,7 +114,7 @@ export const SevakProfileScreen = () => {
     setAge(profile?.age ? String(profile.age) : '');
     setGender(profile?.gender || 'Female');
     setEmergencyName(getEmergencyContactName(profile));
-    setEmergencyPhone(profile?.emergency_contact_phone || '');
+    setEmergencyPhone(sanitizePhoneInput(profile?.emergency_contact_phone));
     setBloodGroup(profile?.blood_group || '');
     setInterestedInAdmin(Boolean(profile?.interested_in_administrator));
     setSaveSuccessMsg('');
@@ -143,7 +144,7 @@ export const SevakProfileScreen = () => {
       return;
     }
 
-    const parsedAge = parseInt(age.trim(), 10);
+    const parsedAge = /^\d+$/.test(age.trim()) ? parseInt(age.trim(), 10) : NaN;
     if (isNaN(parsedAge) || parsedAge < 16 || parsedAge > 90) {
       showAlert({
         type: 'WARNING',
@@ -164,18 +165,13 @@ export const SevakProfileScreen = () => {
       return;
     }
 
-    let cleanEmergencyPhone = emergencyPhone.replace(/[^0-9]/g, '');
-    if (cleanEmergencyPhone.startsWith('91') && cleanEmergencyPhone.length === 12) {
-      cleanEmergencyPhone = cleanEmergencyPhone.slice(2);
-    } else if (cleanEmergencyPhone.startsWith('0') && cleanEmergencyPhone.length === 11) {
-      cleanEmergencyPhone = cleanEmergencyPhone.slice(1);
-    }
+    const cleanEmergencyPhone = sanitizePhoneInput(emergencyPhone);
 
-    if (cleanEmergencyPhone.length !== 10 || !/^[6-9]\d{9}$/.test(cleanEmergencyPhone)) {
+    if (!isValidIndianMobile(cleanEmergencyPhone)) {
       showAlert({
         type: 'WARNING',
         title: 'Invalid Number',
-        message: 'Please enter a valid 10-digit emergency contact mobile number (e.g. +91 9876543210).',
+        message: 'Please enter a valid 10-digit emergency contact mobile number (starting with 6-9).',
         confirmText: 'OK',
       });
       return;
@@ -591,9 +587,9 @@ export const SevakProfileScreen = () => {
                     label="Age *"
                     placeholder="e.g. 35"
                     value={age}
-                    onChangeText={setAge}
+                    onChangeText={(v) => setAge(sanitizeIntegerInput(v, 2))}
                     keyboardType="number-pad"
-                    maxLength={3}
+                    maxLength={2}
                   />
                 </View>
 
@@ -662,11 +658,10 @@ export const SevakProfileScreen = () => {
 
               <CustomTextInput
                 label="Emergency Contact Phone *"
-                placeholder="+91 98765 43210"
+                placeholder="10-digit mobile number"
                 value={emergencyPhone}
-                onChangeText={setEmergencyPhone}
+                onChangeText={(v) => setEmergencyPhone(sanitizePhoneInput(v))}
                 keyboardType="phone-pad"
-                maxLength={16}
               />
 
               {/* Administrator Interest Option (Phase 10 & 11) */}

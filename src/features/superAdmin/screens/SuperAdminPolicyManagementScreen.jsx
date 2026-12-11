@@ -16,6 +16,7 @@ import { colors } from '../../../core/theme/colors';
 import { typography } from '../../../core/theme/typography';
 import { borderRadius, spacing, shadows } from '../../../core/theme/spacing';
 import { superAdminGovernanceService } from '../services/superAdminGovernanceService';
+import { sanitizeDecimalInput, isValidPositiveNumber } from '../../../shared/utils/numberInput';
 
 export const SuperAdminPolicyManagementScreen = ({ navigation }) => {
   const [policies, setPolicies] = useState([]);
@@ -55,7 +56,7 @@ export const SuperAdminPolicyManagementScreen = ({ navigation }) => {
   const handleSavePolicy = async () => {
     if (!editingPolicy) return;
     const trimmed = editValue.trim();
-    if (!trimmed || isNaN(Number(trimmed)) || Number(trimmed) < 0) {
+    if (!isValidPositiveNumber(trimmed)) {
       Alert.alert('Invalid Threshold', 'Please enter a valid positive numeric threshold.');
       return;
     }
@@ -158,7 +159,7 @@ export const SuperAdminPolicyManagementScreen = ({ navigation }) => {
                 style={styles.modalInput}
                 keyboardType="numeric"
                 value={editValue}
-                onChangeText={setEditValue}
+                onChangeText={(v) => setEditValue(sanitizeDecimalInput(v))}
                 placeholder="Enter positive number"
                 placeholderTextColor={colors.textMuted}
               />

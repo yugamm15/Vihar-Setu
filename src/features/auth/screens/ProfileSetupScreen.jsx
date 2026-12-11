@@ -22,6 +22,7 @@ import { AppHeader } from '../../../shared/components/AppHeader';
 import { useAuthStore } from '../hooks/useAuthStore';
 import { CITIES, SURAT_AREAS, BLOOD_GROUPS } from '../../../core/constants/locations';
 import { t } from '../../../core/localization/i18n';
+import { sanitizePhoneInput, sanitizeIntegerInput, isValidIndianMobile } from '../../../shared/utils/numberInput';
 
 const LANGUAGES = [
   { code: 'gu', label: 'ગુજરાતી' },
@@ -100,13 +101,13 @@ export const ProfileSetupScreen = ({ onComplete, isEditing = false }) => {
       return;
     }
 
-    const cleanPhone = phoneNumber.replace(/[^0-9]/g, '');
-    if (cleanPhone.length !== 10) {
+    const cleanPhone = sanitizePhoneInput(phoneNumber);
+    if (!isValidIndianMobile(cleanPhone)) {
       setErrorMessage(t('auth.invalid_phone'));
       return;
     }
 
-    const parsedAge = parseInt(age.trim(), 10);
+    const parsedAge = /^\d+$/.test(age.trim()) ? parseInt(age.trim(), 10) : NaN;
     if (isNaN(parsedAge) || parsedAge < 16 || parsedAge > 90) {
       setErrorMessage('Please enter a valid age between 16 and 90.');
       return;
@@ -117,9 +118,9 @@ export const ProfileSetupScreen = ({ onComplete, isEditing = false }) => {
       return;
     }
 
-    const cleanEmergencyPhone = emergencyPhone.replace(/[^0-9]/g, '');
-    if (cleanEmergencyPhone && cleanEmergencyPhone.length !== 10) {
-      setErrorMessage('Please enter a valid 10-digit emergency contact phone number.');
+    const cleanEmergencyPhone = sanitizePhoneInput(emergencyPhone);
+    if (cleanEmergencyPhone && !isValidIndianMobile(cleanEmergencyPhone)) {
+      setErrorMessage('Please enter a valid 10-digit emergency contact mobile number (starting with 6-9).');
       return;
     }
 
@@ -236,9 +237,8 @@ export const ProfileSetupScreen = ({ onComplete, isEditing = false }) => {
             label={t('profile_setup.phone') + ' *'}
             placeholder={t('profile_setup.phone_placeholder')}
             value={phoneNumber}
-            onChangeText={setPhoneNumber}
+            onChangeText={(v) => setPhoneNumber(sanitizePhoneInput(v))}
             keyboardType="phone-pad"
-            maxLength={10}
             leftElement={
               <View style={styles.countryCodeBadge}>
                 <Text style={styles.countryCodeText}>+91</Text>
@@ -251,9 +251,9 @@ export const ProfileSetupScreen = ({ onComplete, isEditing = false }) => {
             label={t('profile_setup.age') + ' *'}
             placeholder={t('profile_setup.age_placeholder')}
             value={age}
-            onChangeText={setAge}
+            onChangeText={(v) => setAge(sanitizeIntegerInput(v, 2))}
             keyboardType="number-pad"
-            maxLength={3}
+            maxLength={2}
           />
 
           {/* Gender Selection Chips */}
@@ -351,9 +351,8 @@ export const ProfileSetupScreen = ({ onComplete, isEditing = false }) => {
             label={t('profile_setup.emergency_contact_phone')}
             placeholder={t('profile_setup.emergency_contact_phone_placeholder')}
             value={emergencyPhone}
-            onChangeText={setEmergencyPhone}
+            onChangeText={(v) => setEmergencyPhone(sanitizePhoneInput(v))}
             keyboardType="phone-pad"
-            maxLength={10}
             onFocus={handleScrollToBottom}
           />
 

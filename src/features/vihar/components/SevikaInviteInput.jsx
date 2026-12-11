@@ -3,6 +3,7 @@ import { ActivityIndicator, StyleSheet, Text, TextInput, TouchableOpacity, View 
 import { colors } from '../../../core/theme/colors';
 import { borderRadius, spacing } from '../../../core/theme/spacing';
 import { viharService } from '../services/viharService';
+import { sanitizePhoneInput, isValidIndianMobile } from '../../../shared/utils/numberInput';
 
 export const MAX_INVITED_SEVIKAS = 10;
 
@@ -30,7 +31,7 @@ export const SevikaInviteInput = ({ value = [], onChange, disabled = false, titl
   const addPhone = async () => {
     const digits = last10(phone);
     setError('');
-    if (digits.length !== 10) {
+    if (!isValidIndianMobile(digits)) {
       setError(LOOKUP_ERRORS.INVALID);
       return;
     }
@@ -101,13 +102,12 @@ export const SevikaInviteInput = ({ value = [], onChange, disabled = false, titl
             style={styles.input}
             value={phone}
             onChangeText={(t) => {
-              setPhone(t.replace(/[^0-9+ ]/g, ''));
+              setPhone(sanitizePhoneInput(t));
               if (error) setError('');
             }}
             placeholder="Sevika mobile number"
             placeholderTextColor={colors.textMuted}
             keyboardType="phone-pad"
-            maxLength={14}
             returnKeyType="done"
             onSubmitEditing={addPhone}
             onFocus={onInputFocus}

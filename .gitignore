@@ -50,3 +50,6 @@ Thumbs.db
 # Local push setup helpers (contain secrets, never commit)
 *.local.sql
 *.local.txt
+
+# Release signing (never commit)
+android/keystore.properties

@@ -4,6 +4,7 @@ import { colors } from '../../../core/theme/colors';
 import { typography } from '../../../core/theme/typography';
 import { borderRadius, spacing } from '../../../core/theme/spacing';
 import { contactService } from '../../../core/services/contactService';
+import { sanitizePhoneInput } from '../../../shared/utils/numberInput';
 import { useAlertStore } from '../../../shared/hooks/useAlertStore';
 
 /**
@@ -86,11 +87,10 @@ export const HelpdeskContactCard = ({ onSaved }) => {
             <TextInput
               style={[styles.input, styles.phoneInput]}
               value={phone}
-              onChangeText={(v) => setPhone(v.replace(/[^0-9]/g, '').slice(0, 10))}
+              onChangeText={(v) => setPhone(sanitizePhoneInput(v))}
               placeholder="10-digit mobile"
               placeholderTextColor={colors.textMuted}
               keyboardType="phone-pad"
-              maxLength={10}
             />
           </View>
           <View style={styles.actions}>
