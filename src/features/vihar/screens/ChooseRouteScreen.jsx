@@ -25,6 +25,7 @@ import { AiOrchestrator } from '../../ai/AiOrchestrator';
 import { BriefingCard } from '../components/BriefingCard';
 import { JAIN_UPASHRAYS } from '../../../core/constants/jainUpashrays';
 import { batteryService } from '../../../core/services/batteryService';
+import { checkRouteEndpoints } from '../services/routeRules';
 
 // Default map center (Surat central)
 const DEFAULT_CENTER = {
@@ -235,6 +236,15 @@ export const ChooseRouteScreen = ({ navigation, route: navRoute }) => {
   const fetchRoute = async () => {
     if (!origin || !destination) return;
     const seq = ++routeSeqRef.current;
+    // Same (or almost the same) place for start and destination: no route, tell her why.
+    const endpoints = checkRouteEndpoints(origin, destination);
+    if (!endpoints.ok) {
+      setIsRouting(false);
+      setRoutes([]);
+      setRouteNotice(null);
+      Alert.alert('Choose a different destination', endpoints.message);
+      return;
+    }
     setIsRouting(true);
     setRouteNotice(null);
 
@@ -321,6 +331,15 @@ export const ChooseRouteScreen = ({ navigation, route: navRoute }) => {
   const handleNextToDetails = () => {
     if (!origin || !destination) {
       Alert.alert('Incomplete Route', 'Please select both Starting Point and Destination.');
+      return;
+    }
+    const endpoints = checkRouteEndpoints(origin, destination);
+    if (!endpoints.ok) {
+      Alert.alert('Choose a different destination', endpoints.message);
+      return;
+    }
+    if (!routes.length) {
+      Alert.alert('No route yet', 'Please wait for the walking route, or choose different places.');
       return;
     }
     const activeRoute = routes[selectedRouteIndex] || routes[0];

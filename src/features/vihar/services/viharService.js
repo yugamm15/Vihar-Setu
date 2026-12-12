@@ -409,6 +409,58 @@ export const viharService = {
     }
   },
 
+  // ---------------------------------------------------------------------------
+  // Join by link / code (see 20261001_vihar_invite_links.sql)
+  // ---------------------------------------------------------------------------
+
+  async _rpc(name, args) {
+    try {
+      const { data, error } = await supabase.rpc(name, args);
+      if (error) throw error;
+      return { data, error: null };
+    } catch (e) {
+      return { data: null, error: e };
+    }
+  },
+
+  /** New share code for a Vihar (turns any older code off). data: { code, expires_at, label } */
+  createInviteLink(viharId) {
+    return this._rpc('create_vihar_invite_link', { p_vihar_id: viharId });
+  },
+
+  /** Current live code or { code: null }. */
+  getInviteLink(viharId) {
+    return this._rpc('get_vihar_invite_link', { p_vihar_id: viharId });
+  },
+
+  revokeInviteLink(viharId) {
+    return this._rpc('revoke_vihar_invite_link', { p_vihar_id: viharId });
+  },
+
+  /** data: { ok, error?, source_name, dest_name, notes, created_by_name, member_count, vihar_status, my_state } */
+  previewInvite(code) {
+    return this._rpc('preview_vihar_invite', { p_code: code });
+  },
+
+  /** data: { ok, status: 'REQUESTED' } or { ok: false, error } */
+  requestJoinByCode(code) {
+    return this._rpc('request_join_vihar_by_code', { p_code: code });
+  },
+
+  withdrawJoinRequest(invitationId) {
+    return this._rpc('withdraw_vihar_join_request', { p_invitation_id: invitationId });
+  },
+
+  async getMyJoinRequests() {
+    const { data, error } = await this._rpc('get_my_join_requests', {});
+    return { data: Array.isArray(data) ? data : [], error };
+  },
+
+  /** A sevika of the Vihar approves (true) or declines (false) a join request. */
+  respondJoinRequest(invitationId, approve) {
+    return this._rpc('respond_vihar_join_request', { p_invitation_id: invitationId, p_approve: Boolean(approve) });
+  },
+
   /** Team of a Vihar: [{ user_id, full_name, phone, member_status: CREATOR|JOINED|PENDING|REJECTED, is_creator, invitation_id }] */
   async getViharTeam(viharId) {
     try {

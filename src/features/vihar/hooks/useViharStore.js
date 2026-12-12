@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { viharService } from '../services/viharService';
 import { storage } from '../../../core/storage/asyncStorage';
 import { getFreshFix, checkGate, describeStartGateFailure, cleanServerError } from '../services/gpsGate';
+import { checkViharPayloadEndpoints } from '../services/routeRules';
 
 export const useViharStore = create((set, get) => ({
   activeVihar: null, // null when no vihar is running (idle state)
@@ -95,6 +96,9 @@ export const useViharStore = create((set, get) => ({
       return false;
     };
 
+    const endpoints = checkViharPayloadEndpoints(payload);
+    if (!endpoints.ok) return fail(endpoints.message);
+
     // 100 m start rule: the phone must be at the starting point.
     let fix;
     try {
@@ -156,6 +160,11 @@ export const useViharStore = create((set, get) => ({
    * Schedule a Future Vihar with 30-min Alarm
    */
   scheduleFutureVihar: async (userId, payload) => {
+    const endpoints = checkViharPayloadEndpoints(payload);
+    if (!endpoints.ok) {
+      set({ isLoading: false, error: endpoints.message });
+      return false;
+    }
     set({ isLoading: true, error: null });
     const { data, error } = await viharService.createVihar(userId, {
       ...payload,
@@ -185,6 +194,13 @@ export const useViharStore = create((set, get) => ({
    * Update a scheduled Vihar
    */
   updateScheduledVihar: async (userId, viharId, payload) => {
+    if (payload?.source_lat != null && payload?.dest_lat != null) {
+      const endpoints = checkViharPayloadEndpoints(payload);
+      if (!endpoints.ok) {
+        set({ isLoading: false, error: endpoints.message });
+        return false;
+      }
+    }
     set({ isLoading: true, error: null });
     const { data, error } = await viharService.updateScheduledVihar(userId, viharId, payload);
 

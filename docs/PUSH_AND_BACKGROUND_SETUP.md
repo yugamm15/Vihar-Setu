@@ -13,6 +13,8 @@ Run each file's full contents, in this order:
 | `supabase/migrations/20260929_sos_without_fake_location.sql` | SOS saves even before the first GPS fix (no fake Surat coordinates). Adds the empty `central_helpdesk_phone` setting. |
 | `supabase/migrations/20260930_push_notifications.sql` | Phone push tokens, SOS → alerts for area admins + super admins + the Vihar team, and every alert → push. |
 | `supabase/migrations/20260931_central_helpdesk_contact.sql` | Editable central helpdesk (super admin) name + number, with audit log. |
+| `supabase/migrations/20261001_vihar_invite_links.sql` | Join a group Vihar by shared link / code, with approval by a sevika of the Vihar. |
+| `supabase/migrations/20261002_vihar_same_place_guard.sql` | Refuses a Vihar whose start and destination are the same place (closer than 200 m). |
 
 ## 2. Real contact numbers (no dummy numbers in the app any more)
 
@@ -69,3 +71,15 @@ Until it is added the app builds and works normally, just without push.
 At the start of each Vihar the sevika is asked once to allow the app to run in the background
 (battery optimisation). Saying **Allow** is what keeps tracking alive on Vivo / Oppo / Xiaomi /
 Samsung phones with aggressive battery savers.
+
+## Join a Vihar by link (WhatsApp)
+
+1. Run `supabase/migrations/20261001_vihar_invite_links.sql` in the SQL Editor.
+2. Edge Functions → **Deploy a new function** → name it exactly **`join`** → paste
+   `supabase/functions/join/index.ts` → Deploy → Settings → turn **Enforce JWT verification OFF**
+   (a browser opening a link has no login). It needs no secrets and never reads the database.
+3. In the app: Vihar tab → a Vihar → **Share invite link**. The receiver taps the link (or types
+   the code under **Join a Vihar with code**) and a sevika of the Vihar approves the request.
+
+Safety: only approved sevikas can use a code; every request needs approval; codes stop when the
+Vihar ends, after 48 h, or on **Stop link**; wrong codes are limited to 10 per 15 minutes.

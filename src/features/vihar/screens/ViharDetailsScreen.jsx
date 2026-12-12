@@ -38,6 +38,7 @@ import {
   parseTime,
   parseViharNotes,
 } from '../services/viharSchedule';
+import { checkRouteEndpoints } from '../services/routeRules';
 
 const MAX_SCHEDULE_DAYS = 90;
 
@@ -205,6 +206,11 @@ export const ViharDetailsScreen = ({ route, navigation }) => {
       Alert.alert('Route missing', 'Please choose the starting point and destination on the map.');
       return;
     }
+    const endpoints = checkRouteEndpoints(origin, destination);
+    if (!endpoints.ok) {
+      Alert.alert('Choose a different destination', endpoints.message);
+      return;
+    }
 
     const payload = {
       title: `Vihar to ${destination.name}`,
@@ -293,6 +299,11 @@ export const ViharDetailsScreen = ({ route, navigation }) => {
   };
 
   const handleStartVihar = () => {
+    const endpoints = checkRouteEndpoints(origin, destination);
+    if (!endpoints.ok) {
+      Alert.alert('Choose a different destination', endpoints.message);
+      return;
+    }
     setIsStarting(true);
     setIsWaitingGps(true);
 

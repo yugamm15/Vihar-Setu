@@ -1,16 +1,20 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, Share, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { colors } from '../../../core/theme/colors';
 import { borderRadius, spacing } from '../../../core/theme/spacing';
 import { viharService } from '../services/viharService';
 import { useViharStore } from '../hooks/useViharStore';
 import { useAuthStore } from '../../auth/hooks/useAuthStore';
 import { SevikaInviteInput, describeInviteResults } from './SevikaInviteInput';
+import { useNotificationStore } from '../../notifications/hooks/useNotificationStore';
+import { buildInviteMessage } from '../services/inviteLink';
+import { cleanServerError } from '../services/gpsGate';
 
 const STATUS_LABEL = {
   CREATOR: { text: 'Created', color: colors.deepMaroon },
   JOINED: { text: 'Joined', color: colors.statusSafe },
   PENDING: { text: 'Invited', color: colors.statusWarning },
+  REQUESTED: { text: 'Wants to join', color: colors.statusWarning },
   REJECTED: { text: 'Declined', color: colors.textMuted },
 };
 
@@ -27,6 +31,10 @@ export const ViharTeamCard = ({ vihar, compact = false }) => {
   const [showInvite, setShowInvite] = useState(false);
   const [newSevikas, setNewSevikas] = useState([]);
   const [sending, setSending] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  const [linkCode, setLinkCode] = useState(null);
+  const [answeringId, setAnsweringId] = useState(null);
+  const latestNotificationId = useNotificationStore((s) => s.notifications?.[0]?.id);
 
   const viharId = vihar?.id;
   const isCreator = vihar ? vihar.user_id === userId : false;
@@ -35,14 +43,79 @@ export const ViharTeamCard = ({ vihar, compact = false }) => {
   const loadTeam = useCallback(async () => {
     if (!viharId) return;
     setLoading(true);
-    const { data } = await viharService.getViharTeam(viharId);
+    const [{ data }, link] = await Promise.all([
+      viharService.getViharTeam(viharId),
+      viharService.getInviteLink(viharId),
+    ]);
     setTeam(data || []);
+    setLinkCode(link?.data?.code || null);
     setLoading(false);
   }, [viharId]);
 
+  // Reload on open and when a notification arrives (join request, someone joined/left).
   useEffect(() => {
     loadTeam();
-  }, [loadTeam]);
+  }, [loadTeam, latestNotificationId]);
+
+  /** Make (or reuse) the share code and open WhatsApp / any app with the invite text. */
+  const shareLink = async () => {
+    setSharing(true);
+    let code = linkCode;
+    if (!code) {
+      const { data, error } = await viharService.createInviteLink(viharId);
+      if (error || !data?.code) {
+        setSharing(false);
+        Alert.alert('Could not create the link', cleanServerError(error, 'Please try again.'));
+        return;
+      }
+      code = data.code;
+      setLinkCode(code);
+    }
+    setSharing(false);
+    try {
+      await Share.share({ message: buildInviteMessage({ code, vihar }) });
+    } catch (e) {
+      // user closed the share sheet
+    }
+  };
+
+  const stopLink = () =>
+    Alert.alert(
+      'Stop the invite link?',
+      'The shared link and code will stop working at once. Requests already sent still wait for approval. You can share a new link any time.',
+      [
+        { text: 'Keep link', style: 'cancel' },
+        {
+          text: 'Stop link',
+          style: 'destructive',
+          onPress: async () => {
+            const { error } = await viharService.revokeInviteLink(viharId);
+            if (error) Alert.alert('Could not stop the link', cleanServerError(error, 'Please try again.'));
+            loadTeam();
+          },
+        },
+      ]
+    );
+
+  const answerRequest = async (member, approve) => {
+    setAnsweringId(member.invitation_id);
+    const { error } = await viharService.respondJoinRequest(member.invitation_id, approve);
+    setAnsweringId(null);
+    if (error) Alert.alert('Could not answer', cleanServerError(error, 'Please try again.'));
+    loadTeam();
+  };
+
+  const confirmRequest = (member, approve) =>
+    Alert.alert(
+      approve ? 'Approve join request?' : 'Decline join request?',
+      approve
+        ? `${member.full_name || 'This sevika'} (${member.phone || 'no number'}) will join this Vihar and share live location with the group. Approve only if you know her.`
+        : `${member.full_name || 'This sevika'} will be told that her request was declined.`,
+      [
+        { text: 'Back', style: 'cancel' },
+        { text: approve ? 'Approve' : 'Decline', style: approve ? 'default' : 'destructive', onPress: () => answerRequest(member, approve) },
+      ]
+    );
 
   const sendInvites = async () => {
     if (!newSevikas.length) return;
@@ -90,7 +163,10 @@ export const ViharTeamCard = ({ vihar, compact = false }) => {
     );
 
   if (!viharId) return null;
-  const members = team.filter((m) => m.member_status !== 'REJECTED' || isCreator);
+  const requests = canInvite ? team.filter((m) => m.member_status === 'REQUESTED') : [];
+  const members = team.filter(
+    (m) => m.member_status !== 'REQUESTED' && (m.member_status !== 'REJECTED' || isCreator)
+  );
 
   return (
     <View style={[styles.card, compact && styles.compact]}>
@@ -119,6 +195,32 @@ export const ViharTeamCard = ({ vihar, compact = false }) => {
         {!members.length && !loading ? <Text style={styles.empty}>Only you</Text> : null}
       </View>
 
+      {requests.length ? (
+        <View style={styles.requests}>
+          <Text style={styles.requestsTitle}>🔔 Asked to join ({requests.length})</Text>
+          {requests.map((m) => (
+            <View key={m.invitation_id} style={styles.requestRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.chipName}>{m.full_name || 'Sevika'}</Text>
+                <Text style={styles.requestPhone}>{m.phone || ''}</Text>
+              </View>
+              {answeringId === m.invitation_id ? (
+                <ActivityIndicator size="small" color={colors.deepMaroon} />
+              ) : (
+                <>
+                  <TouchableOpacity style={styles.declineBtn} onPress={() => confirmRequest(m, false)}>
+                    <Text style={styles.declineText}>Decline</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={styles.approveBtn} onPress={() => confirmRequest(m, true)}>
+                    <Text style={styles.approveText}>Approve</Text>
+                  </TouchableOpacity>
+                </>
+              )}
+            </View>
+          ))}
+        </View>
+      ) : null}
+
       {canInvite && showInvite ? (
         <>
           <SevikaInviteInput
@@ -142,10 +244,28 @@ export const ViharTeamCard = ({ vihar, compact = false }) => {
         </>
       ) : null}
 
+      {canInvite ? (
+        <View style={styles.shareRow}>
+          <TouchableOpacity style={styles.shareBtn} onPress={shareLink} disabled={sharing}>
+            {sharing ? (
+              <ActivityIndicator color={colors.white} size="small" />
+            ) : (
+              <Text style={styles.shareText}>📤 Share invite link</Text>
+            )}
+          </TouchableOpacity>
+          {linkCode ? (
+            <TouchableOpacity style={styles.linkBtn} onPress={stopLink}>
+              <Text style={[styles.linkText, styles.leaveText]}>Stop link</Text>
+            </TouchableOpacity>
+          ) : null}
+        </View>
+      ) : null}
+      {canInvite && linkCode ? <Text style={styles.codeHint}>Code: {linkCode} · works until the Vihar ends (max 48 h)</Text> : null}
+
       <View style={styles.row}>
         {canInvite && !showInvite ? (
           <TouchableOpacity style={styles.linkBtn} onPress={() => setShowInvite(true)}>
-            <Text style={styles.linkText}>+ Invite sevika</Text>
+            <Text style={styles.linkText}>+ Invite by mobile number</Text>
           </TouchableOpacity>
         ) : <View />}
         {!isCreator && canInvite ? (
@@ -195,4 +315,42 @@ const styles = StyleSheet.create({
   },
   sendText: { color: colors.white, fontWeight: '700', fontSize: 13 },
   disabled: { opacity: 0.5 },
+  requests: {
+    backgroundColor: colors.white,
+    borderRadius: borderRadius.md,
+    borderWidth: 1.5,
+    borderColor: colors.statusWarning,
+    padding: spacing.sm,
+    marginTop: spacing.sm,
+  },
+  requestsTitle: { fontSize: 13, fontWeight: '800', color: colors.textPrimary, marginBottom: spacing.xs },
+  requestRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: spacing.xs },
+  requestPhone: { fontSize: 11, color: colors.textMuted },
+  approveBtn: {
+    backgroundColor: colors.statusSafe,
+    borderRadius: borderRadius.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs + 2,
+    marginLeft: spacing.xs,
+  },
+  approveText: { color: colors.white, fontWeight: '800', fontSize: 12 },
+  declineBtn: {
+    borderWidth: 1,
+    borderColor: colors.textMuted,
+    borderRadius: borderRadius.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs + 2,
+  },
+  declineText: { color: colors.textSecondary, fontWeight: '700', fontSize: 12 },
+  shareRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: spacing.sm },
+  shareBtn: {
+    backgroundColor: colors.deepMaroon,
+    borderRadius: borderRadius.md,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.sm,
+    minWidth: 170,
+    alignItems: 'center',
+  },
+  shareText: { color: colors.white, fontWeight: '800', fontSize: 13 },
+  codeHint: { fontSize: 11, color: colors.textMuted, marginTop: spacing.xs },
 });

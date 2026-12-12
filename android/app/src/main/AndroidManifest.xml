@@ -37,6 +37,13 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent-filter>
+        <!-- Vihar invite links: viharsetu://join/<code> (opened from the https join page). -->
+        <intent-filter>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.DEFAULT" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="viharsetu" android:host="join" />
+        </intent-filter>
       </activity>
 
       <meta-data

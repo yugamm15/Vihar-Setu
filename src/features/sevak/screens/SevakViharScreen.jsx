@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { ViharInvitationsCard } from '../../vihar/components/ViharInvitationsCard';
 import { ViharTeamCard } from '../../vihar/components/ViharTeamCard';
+import { JoinViharEntryCard } from '../../vihar/components/JoinViharEntryCard';
 import { EndViharDialog } from '../../vihar/components/EndViharDialog';
 import { ViharMap } from '../../../shared/components/ViharMap';
 import { decodePolylineLatLng } from '../../../core/geo/geoUtils';
@@ -601,6 +602,8 @@ Invited sevikas will be told, and the wake-up alarm will be removed.`,
       <ScrollView contentContainerStyle={styles.scrollContent}>
         {/* Pending group Vihar invitations (Accept / Reject) */}
         <ViharInvitationsCard />
+        {/* Join someone's Vihar with a shared code / link */}
+        {!activeVihar ? <JoinViharEntryCard /> : null}
 
         {/* ============================================================ */}
         {/* CASE 1: ACTIVE VIHAR LIVE VIEW */}

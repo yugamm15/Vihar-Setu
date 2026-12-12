@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { Linking } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { useAuthStore } from '../features/auth/hooks/useAuthStore';
 import { realtimeBroadcastService } from '../core/services/realtimeBroadcastService';
@@ -11,6 +12,9 @@ import { AccountDisabledScreen } from '../features/auth/screens/AccountDisabledS
 import { AdminNavigator } from './AdminNavigator';
 import { SuperAdminNavigator } from './SuperAdminNavigator';
 import { ROLES } from '../core/constants/roles';
+import { JoinViharModal } from '../features/vihar/components/JoinViharModal';
+import { useJoinViharStore } from '../features/vihar/hooks/useJoinViharStore';
+import { parseInviteCodeFromUrl } from '../features/vihar/services/inviteLink';
 
 export const AppNavigator = () => {
   const { isAuthenticated, role, status, profile, user } = useAuthStore();
@@ -27,6 +31,19 @@ export const AppNavigator = () => {
       realtimeBroadcastService.cleanup();
     };
   }, [isAuthenticated, user?.id]);
+
+  // Vihar invite links (viharsetu://join/CODE or the https join link). The code is kept
+  // until the sevika is logged in and approved; then the Join dialog opens with it.
+  const [pendingInviteCode, setPendingInviteCode] = React.useState(null);
+  useEffect(() => {
+    const handle = (url) => {
+      const code = parseInviteCodeFromUrl(url);
+      if (code) setPendingInviteCode(code);
+    };
+    Linking.getInitialURL().then(handle).catch(() => {});
+    const sub = Linking.addEventListener('url', ({ url }) => handle(url));
+    return () => sub.remove();
+  }, []);
 
   const userStatus = status || profile?.status || 'PENDING';
 
@@ -72,5 +89,23 @@ export const AppNavigator = () => {
     }
   };
 
-  return <NavigationContainer>{renderRoleNavigator()}</NavigationContainer>;
+  const canJoinVihars =
+    isAuthenticated &&
+    (role === ROLES.SEVAK || !role) &&
+    isProfileComplete &&
+    userStatus === 'ACTIVE';
+
+  useEffect(() => {
+    if (canJoinVihars && pendingInviteCode) {
+      useJoinViharStore.getState().open(pendingInviteCode, true);
+      setPendingInviteCode(null);
+    }
+  }, [canJoinVihars, pendingInviteCode]);
+
+  return (
+    <NavigationContainer>
+      {renderRoleNavigator()}
+      {canJoinVihars ? <JoinViharModal /> : null}
+    </NavigationContainer>
+  );
 };
