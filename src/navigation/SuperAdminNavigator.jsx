@@ -39,6 +39,7 @@ import { SuperAdminPolicyManagementScreen } from '../features/superAdmin/screens
 import { SuperAdminFeatureManagementScreen } from '../features/superAdmin/screens/SuperAdminFeatureManagementScreen';
 import { SuperAdminGovernanceActivityScreen } from '../features/superAdmin/screens/SuperAdminGovernanceActivityScreen';
 import { AdminLiveTrackingScreen } from '../features/admin/screens/AdminLiveTrackingScreen';
+import { AdminLiveDetailScreen } from '../features/admin/screens/AdminLiveDetailScreen';
 import { AdminAlertsScreen } from '../features/admin/screens/AdminAlertsScreen';
 import { AdminRequestsScreen } from '../features/admin/screens/AdminRequestsScreen';
 import { AdminMoreScreen } from '../features/admin/screens/AdminMoreScreen';
@@ -208,6 +209,8 @@ export const SuperAdminNavigator = () => (
     <Stack.Screen name="SuperAdminSecurityOverview" component={SuperAdminSecurityOverviewScreen} />
     <Stack.Screen name="SuperAdminViharManagement" component={SuperAdminViharManagementScreen} />
     <Stack.Screen name="SuperAdminViharDetails" component={SuperAdminViharDetailsScreen} />
+    {/* Live Radar → tap a Vihar opens the same live detail screen admins use */}
+    <Stack.Screen name="AdminLiveDetailScreen" component={AdminLiveDetailScreen} />
     <Stack.Screen name="SuperAdminCommunication" component={SuperAdminCommunicationScreen} />
     <Stack.Screen name="SuperAdminNotificationDetails" component={SuperAdminNotificationDetailsScreen} />
     <Stack.Screen name="SuperAdminGovernance" component={SuperAdminGovernanceScreen} />

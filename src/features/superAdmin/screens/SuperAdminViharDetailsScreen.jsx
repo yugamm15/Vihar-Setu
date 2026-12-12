@@ -10,6 +10,22 @@ import { superAdminViharService } from '../services/superAdminViharService';
 const date = (value) => value ? new Date(value).toLocaleString('en-IN') : '—';
 const Section = ({ title, children }) => <View style={styles.section}><Text style={styles.sectionTitle}>{title}</Text>{children}</View>;
 const Row = ({ children }) => <Text style={styles.row}>{children}</Text>;
+const HISTORY_LABELS = {
+  VIHAR_SCHEDULED: 'Vihar scheduled',
+  VIHAR_STARTED: 'Vihar started',
+  VIHAR_COMPLETED: 'Vihar completed',
+  VIHAR_CANCELLED: 'Vihar cancelled',
+  PARTICIPANT_JOINED: 'Sevika joined',
+  PARTICIPANT_LEFT: 'Sevika left',
+};
+const historyText = (item) => {
+  const label = HISTORY_LABELS[item.action] || String(item.action || '').replace(/_/g, ' ').toLowerCase();
+  const name = item.details?.name ? ` — ${item.details.name}` : '';
+  const away = item.action === 'VIHAR_COMPLETED' && item.details?.ended_outside_destination
+    ? ` (ended ${item.details.end_distance_m != null ? `${item.details.end_distance_m} m ` : ''}away from the destination${item.details.end_reason ? `: ${item.details.end_reason}` : ''})`
+    : '';
+  return `${label}${name}${away} · ${date(item.created_at)}`;
+};
 
 export const SuperAdminViharDetailsScreen = ({ route, navigation }) => {
   const [record, setRecord] = useState(null);
@@ -32,8 +48,8 @@ export const SuperAdminViharDetailsScreen = ({ route, navigation }) => {
       <Section title={t('super_admin.vihar_operations.handovers')}>{record.handovers.length ? record.handovers.map((item) => <View style={styles.item} key={item.id}><Text style={styles.itemTitle}>{item.status}</Text><Row>{item.from_profile?.full_name || '—'} → {item.to_profile?.full_name || item.next_sevak_name || '—'}</Row><Row>{date(item.handover_time)} · {item.handover_location_name || '—'}</Row></View>) : <Row>{t('super_admin.vihar_operations.empty')}</Row>}</Section>
       <Section title={t('super_admin.vihar_operations.holds')}>{record.holds.length ? record.holds.map((item) => <View style={styles.item} key={item.id}><Text style={styles.itemTitle}>{item.reason} · {item.status}</Text><Row>{item.profiles?.full_name || '—'} · {item.location_name || '—'}</Row><Row>{date(item.hold_start)} — {date(item.hold_end)}</Row></View>) : <Row>{t('super_admin.vihar_operations.empty')}</Row>}</Section>
       <Section title={t('super_admin.vihar_operations.activity')}>{record.routeEvents.length ? record.routeEvents.map((item) => <View style={styles.item} key={item.id}><Text style={styles.itemTitle}>{item.event_type} · {item.severity}</Text><Row>{item.message || '—'}</Row><Row>{date(item.created_at)}</Row></View>) : <Row>{t('super_admin.vihar_operations.empty')}</Row>}</Section>
-      <Section title={t('super_admin.vihar_operations.locations')}><Row>{record.locations.length ? `${record.locations.length} ${t('super_admin.vihar_operations.location_records')}` : t('super_admin.vihar_operations.empty')}</Row>{record.locations.slice(0, 5).map((item) => <Row key={item.id}>{item.latitude}, {item.longitude} · {date(item.recorded_at)}</Row>)}</Section>
-      <Section title={t('super_admin.vihar_operations.participant_audit')}><Row>{record.audit.length ? `${record.audit.length} ${t('super_admin.vihar_operations.audit_records')}` : t('super_admin.vihar_operations.empty')}</Row>{record.audit.slice(0, 5).map((item) => <Row key={item.id}>{item.action} · {date(item.created_at)}</Row>)}</Section>
+      <Section title={t('super_admin.vihar_operations.locations')}><Row>{record.locationCount ? `${record.locationCount} ${t('super_admin.vihar_operations.location_records')}` : t('super_admin.vihar_operations.empty')}</Row>{record.locations.slice(0, 5).map((item) => <Row key={item.id}>{item.latitude}, {item.longitude} · {date(item.recorded_at)}</Row>)}</Section>
+      <Section title={t('super_admin.vihar_operations.participant_audit')}><Row>{record.audit.length ? `${record.audit.length} ${t('super_admin.vihar_operations.audit_records')}` : t('super_admin.vihar_operations.empty')}</Row>{record.audit.slice(0, 20).map((item) => <Row key={item.id}>{historyText(item)}</Row>)}</Section>
     </> : <Text style={styles.error}>{t('super_admin.vihar_operations.not_found')}</Text>}
   </ScrollView></View>;
 };

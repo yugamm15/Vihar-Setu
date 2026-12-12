@@ -94,7 +94,7 @@ export const adminLiveService = {
 
       // Query real locations table from Supabase
       let query = supabase
-        .from('locations')
+        .from('vihar_locations')
         .select('id, latitude, longitude, speed_kmh, heading, accuracy_meters, recorded_at')
         .eq('vihar_id', viharId)
         .order('recorded_at', { ascending: true })
@@ -143,36 +143,45 @@ export const adminLiveService = {
         return { data: null, error: vErr || new Error('Vihar record not found') };
       }
 
-      const [liveRes, subsRes, holdsRes, emRes] = await Promise.all([
+      const [liveRes, subsRes, holdsRes, emRes, partsRes] = await Promise.all([
         supabase.from('vihar_live_state').select('*').eq('vihar_id', viharId).maybeSingle(),
         supabase.from('vihar_subsessions').select('*').eq('vihar_id', viharId).order('sub_vihar_number', { ascending: true }),
         supabase.from('vihar_holds').select('*').eq('vihar_id', viharId).order('hold_start', { ascending: false }),
         supabase.from('emergencies').select('*').eq('vihar_id', viharId).order('triggered_at', { ascending: false }),
+        supabase
+          .from('vihar_participants')
+          .select('id, role, is_current_responsible, user_id, profiles:user_id(full_name, phone, avatar_url)')
+          .eq('vihar_id', viharId)
+          .is('left_at', null),
       ]);
 
       const leadSevak = vihar.profiles || {};
 
       return {
         data: {
-          vihar: {
-            id: vihar.id,
-            title: vihar.title || 'Pujya Sadhviji Bhagwant Vihar',
-            source_name: vihar.source_name || 'Origin',
-            dest_name: vihar.dest_name || 'Destination',
-            planned_route: vihar.planned_route,
-            total_distance_km: vihar.total_distance_km,
-            status: vihar.status,
-          },
+          vihar: { ...vihar, profiles: undefined },
           live_state: liveRes.data || null,
-          participants: [
-            {
-              id: leadSevak.id || vihar.user_id,
-              full_name: leadSevak.full_name || 'Vihar Sevak',
-              phone: leadSevak.phone || '',
-              role: 'Lead Sevak',
-              is_current_responsible: true,
-            },
-          ],
+          participants:
+            partsRes.data && partsRes.data.length > 0
+              ? partsRes.data.map((p) => ({
+                  id: p.id,
+                  role: p.role,
+                  is_current_responsible: p.is_current_responsible,
+                  user_id: p.user_id,
+                  full_name: p.profiles?.full_name || null,
+                  phone: p.profiles?.phone || null,
+                  avatar_url: p.profiles?.avatar_url || null,
+                }))
+              : [
+                  {
+                    id: leadSevak.id || vihar.user_id,
+                    user_id: vihar.user_id,
+                    full_name: leadSevak.full_name || null,
+                    phone: leadSevak.phone || null,
+                    role: 'LEAD_SEVAK',
+                    is_current_responsible: true,
+                  },
+                ],
           current_hold: holdsRes.data?.find((h) => h.status === 'ACTIVE') || null,
           hold_history: holdsRes.data || [],
           sub_vihars: subsRes.data || [],
@@ -190,6 +199,20 @@ export const adminLiveService = {
   /**
    * Fetch Helping Details (blood group, emergency contact, phone) purely from Supabase
    */
+  /**
+   * Every sevika of the Vihar with her own latest position (admin_get_vihar_members).
+   * Returns [] when the database has not been updated yet, so the screen still works.
+   */
+  async fetchMembers(viharId) {
+    try {
+      const { data, error } = await supabase.rpc('admin_get_vihar_members', { p_vihar_id: viharId });
+      if (error) return { data: [], error };
+      return { data: Array.isArray(data) ? data : [], error: null };
+    } catch (e) {
+      return { data: [], error: e };
+    }
+  },
+
   async fetchHelpingDetails(viharId) {
     try {
       const { data, error } = await supabase.rpc('admin_get_helping_details', {
@@ -221,22 +244,22 @@ export const adminLiveService = {
         return {
           data: {
             user_id: p.id,
-            full_name: p.full_name || 'Vihar Sevak',
+            full_name: p.full_name || null,
             phone: p.phone || '',
             avatar_url: p.avatar_url,
-            blood_group: p.blood_group || 'Not specified',
-            emergency_contact_phone: p.emergency_contact_phone || 'None',
-            emergency_contact_name: p.emergency_contact_name || 'Emergency Contact',
+            blood_group: p.blood_group || null,
+            emergency_contact_phone: p.emergency_contact_phone || '',
+            emergency_contact_name: p.emergency_contact_name || null,
             emergency_contact_relation: p.emergency_contact_relation || '',
-            medical_notes: p.medical_notes || 'None',
-            battery: liveState?.battery ?? 100,
-            network: liveState?.network || 'ONLINE',
-            accuracy: liveState?.accuracy ?? 10,
+            medical_notes: p.medical_notes || null,
+            battery: liveState?.battery ?? null,
+            network: liveState?.network || null,
+            accuracy: liveState?.accuracy ?? null,
             speed: liveState?.speed ?? 0,
-            last_heartbeat_at: liveState?.last_heartbeat_at || new Date().toISOString(),
+            last_heartbeat_at: liveState?.last_heartbeat_at || null,
             status: liveState?.status || 'SAFE',
             hold_active: liveState?.hold_active || false,
-            responsibility: 'Lead Sevak',
+            responsibility: 'Lead Sevika',
           },
           error: null,
         };

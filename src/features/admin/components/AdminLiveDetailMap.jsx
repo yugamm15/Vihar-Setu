@@ -46,6 +46,9 @@ const getTileUrl = (mapType, z, x, y) => {
   return `https://mt1.google.com/vt/lyrs=m&x=${x}&y=${y}&z=${z}`;
 };
 
+// Ground metres covered by one screen pixel (Web Mercator, 256 px tiles).
+const metersPerPixel = (lat, zoom) => (156543.03392 * Math.cos((lat * Math.PI) / 180)) / Math.pow(2, zoom);
+
 export const AdminLiveDetailMap = ({
   plannedCoords = [], // [[lng, lat], ...]
   trackCoords = [], // [{ latitude, longitude, speed_kmh, heading, accuracy_meters, recorded_at }, ...]
@@ -54,6 +57,7 @@ export const AdminLiveDetailMap = ({
   destName = 'Destination Upashray',
   currentHold = null,
   handoverPoint = null,
+  teamPositions = [], // other sevikas: [{ user_id, full_name, lat, lng, accuracy }]
   height = 360,
   style = {},
 }) => {
@@ -71,8 +75,10 @@ export const AdminLiveDetailMap = ({
       const [lng, lat] = plannedCoords[0];
       return { lat, lng };
     }
+    const firstMate = teamPositions.find((m) => m.lat != null && m.lng != null);
+    if (firstMate) return { lat: Number(firstMate.lat), lng: Number(firstMate.lng) };
     return { lat: 21.1850, lng: 72.8020 };
-  }, [liveState, plannedCoords]);
+  }, [liveState, plannedCoords, teamPositions]);
 
   const [center, setCenter] = useState(initialCenter);
 
@@ -304,10 +310,31 @@ export const AdminLiveDetailMap = ({
       x: px.x - minScreenPx.x,
       y: px.y - minScreenPx.y,
       heading: Number(liveState.heading) || 0,
-      accuracy: Number(liveState.accuracy) || 10,
+      // GPS accuracy drawn to real scale (metres → pixels at this zoom and latitude)
+      accuracyPx: Number(liveState.accuracy) > 0 ? Number(liveState.accuracy) / metersPerPixel(lat, zoom) : 0,
       status: liveState.status || 'SAFE',
     };
   }, [liveState, zoom, minScreenPx]);
+
+  // Other sevikas of the same Vihar
+  const teamPucks = useMemo(
+    () =>
+      (teamPositions || [])
+        .filter((m) => Number.isFinite(Number(m.lat)) && Number.isFinite(Number(m.lng)))
+        .map((m) => {
+          const lat = Number(m.lat);
+          const px = latLngToWorldPixel(lat, Number(m.lng), zoom);
+          return {
+            key: m.user_id,
+            x: px.x - minScreenPx.x,
+            y: px.y - minScreenPx.y,
+            accuracyPx: Number(m.accuracy) > 0 ? Number(m.accuracy) / metersPerPixel(lat, zoom) : 0,
+            initial: (m.full_name || '?').trim().charAt(0).toUpperCase(),
+            name: (m.full_name || 'Sevika').split(' ')[0],
+          };
+        }),
+    [teamPositions, zoom, minScreenPx]
+  );
 
   // Projected Source & Destination
   const sourcePoint = useMemo(() => {
@@ -415,17 +442,35 @@ export const AdminLiveDetailMap = ({
             </G>
           )}
 
+          {/* Other sevikas */}
+          {teamPucks.map((t) => (
+            <G key={`team-${t.key}`}>
+              {t.accuracyPx > 10 ? (
+                <Circle cx={t.x} cy={t.y} r={Math.min(t.accuracyPx, 2000)} fill="#1E6FB8" opacity={0.12} />
+              ) : null}
+              <Circle cx={t.x} cy={t.y} r={10} fill="#1E6FB8" stroke="#FFFFFF" strokeWidth={2.5} />
+              <SvgText x={t.x} y={t.y + 4} fontSize="10" fontWeight="bold" fill="#FFFFFF" textAnchor="middle">
+                {t.initial}
+              </SvgText>
+            </G>
+          ))}
+
           {/* Live Sevak Puck */}
           {livePuck && (
             <G>
-              {/* GPS Accuracy Circle */}
-              <Circle
-                cx={livePuck.x}
-                cy={livePuck.y}
-                r={Math.max(22, Math.min(50, livePuck.accuracy * 1.5))}
-                fill={statusColor}
-                opacity={0.18}
-              />
+              {/* GPS accuracy circle (true scale; hidden while smaller than the marker) */}
+              {livePuck.accuracyPx > 16 ? (
+                <Circle
+                  cx={livePuck.x}
+                  cy={livePuck.y}
+                  r={Math.min(livePuck.accuracyPx, 2000)}
+                  fill={statusColor}
+                  opacity={0.15}
+                  stroke={statusColor}
+                  strokeWidth={1}
+                  strokeOpacity={0.4}
+                />
+              ) : null}
 
               {/* Heading Pointer Arrow */}
               {(() => {

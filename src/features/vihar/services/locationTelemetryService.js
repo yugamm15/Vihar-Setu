@@ -8,6 +8,7 @@ import { offlineSyncService } from './offlineSyncService';
 import { olaMapsService } from './olaMapsService';
 import { batteryService } from '../../../core/services/batteryService';
 import { viharKeepAliveService } from './viharKeepAliveService';
+import { GpsFixFilter, GPS_LIMITS } from './gpsFixFilter';
 
 export const GPS_STATUS = {
   ACTIVE: 'ACTIVE',
@@ -54,6 +55,9 @@ class LocationTelemetryService {
     this.batteryPercentage = 100;
     this.isCharging = false;
     this.appState = AppState.currentState || 'active';
+
+    this.fixFilter = new GpsFixFilter();
+    this.rejectedFixes = 0;
 
     this.listeners = new Set();
     this.appStateSubscription = null;
@@ -115,6 +119,9 @@ class LocationTelemetryService {
     this.traveledPath = [];
     this.pendingBatch = [];
     this.lastSentAt = 0;
+    this.lastPosition = null;
+    this.fixFilter.reset();
+    this.rejectedFixes = 0;
     this.gpsStatus = GPS_STATUS.SEARCHING;
     routeDeviationEngine.reset();
 
@@ -300,18 +307,36 @@ class LocationTelemetryService {
     const { latitude, longitude, accuracy, speed, heading, altitude } = pos.coords;
     if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return;
 
+    const nowMs = Date.now();
+    const timeMs = Number.isFinite(pos.timestamp) && pos.timestamp > 0 ? pos.timestamp : nowMs;
+    const acc = Number.isFinite(accuracy) && accuracy >= 0 ? accuracy : null; // unknown stays unknown
+
+    // Only trustworthy fixes go to admins, the route check and the halt check.
+    const verdict = this.fixFilter.consider({ latitude, longitude, accuracy: acc, timeMs }, nowMs);
+    if (!verdict.accept) {
+      this.rejectedFixes += 1;
+      if (verdict.reason === 'inaccurate' && !this.lastPosition) {
+        this.gpsStatus = GPS_STATUS.WEAK;
+        this._notifyListeners();
+      }
+      return;
+    }
+
     const point = {
       latitude,
       longitude,
-      accuracy: Number.isFinite(accuracy) ? accuracy : 10,
-      speedKmh: Math.max(0, (speed || 0) * 3.6),
-      heading: heading || 0,
-      altitude: altitude ?? null,
-      recordedAt: new Date(pos.timestamp || Date.now()).toISOString(),
+      accuracy: acc,
+      speedKmh: Number.isFinite(speed) && speed >= 0 ? speed * 3.6 : 0,
+      heading: Number.isFinite(heading) && heading >= 0 ? heading : 0,
+      altitude: Number.isFinite(altitude) ? altitude : null,
+      recordedAt: new Date(timeMs).toISOString(),
     };
 
     this.lastPosition = point;
-    this.gpsStatus = point.accuracy <= 20 ? GPS_STATUS.ACTIVE : GPS_STATUS.WEAK;
+    this.gpsStatus =
+      acc != null && acc <= GPS_LIMITS.MAX_ACCURACY_M && verdict.reason === 'good'
+        ? (acc <= 20 ? GPS_STATUS.ACTIVE : GPS_STATUS.WEAK)
+        : GPS_STATUS.WEAK;
 
     const curBat = batteryService.getSnapshot?.();
     if (typeof curBat?.level === 'number') {
@@ -361,9 +386,11 @@ class LocationTelemetryService {
 
   _onBatchTick() {
     if (!this.isTracking) return;
-    // Keep admins' view fresh while the sevak stands still (no GPS callbacks then).
+    // Tell admins the phone is alive while no new fix arrives (standing still / under a roof).
+    // The point keeps the time its fix was really taken, so the position is never shown as
+    // fresher than it is.
     if (this.pendingBatch.length === 0 && this.lastPosition && Date.now() - this.lastSentAt >= KEEPALIVE_MS) {
-      this._queuePoint(this.lastPosition, new Date().toISOString());
+      this._queuePoint(this.lastPosition);
     }
     this._flushPendingBatch();
     viharKeepAliveService.heartbeat();

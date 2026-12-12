@@ -125,23 +125,24 @@ export const useAdminLiveStore = create((set, get) => {
                   .maybeSingle();
 
                 const { data: lastLoc } = await supabase
-                  .from('locations')
-                  .select('latitude, longitude, speed_kmh, heading, battery_percentage, recorded_at')
+                  .from('vihar_locations')
+                  .select('latitude, longitude, speed_kmh, heading, accuracy_meters, battery_percentage, network_status, recorded_at')
                   .eq('vihar_id', v.id)
                   .order('recorded_at', { ascending: false })
                   .limit(1)
                   .maybeSingle();
 
                 const routeFirstPt = v.planned_route?.coordinates?.[0];
-                const fallbackLat = routeFirstPt ? routeFirstPt[1] : 21.1850;
-                const fallbackLng = routeFirstPt ? routeFirstPt[0] : 72.8020;
+                // No GPS yet: show the Vihar at its real starting point, never a made-up spot.
+                const fallbackLat = routeFirstPt ? routeFirstPt[1] : v.source_lat;
+                const fallbackLng = routeFirstPt ? routeFirstPt[0] : v.source_lng;
 
                 return {
                   vihar_id: v.id,
                   area_id: ls?.area_id || null,
-                  area_name: v.profiles?.area || 'Surat Central',
+                  area_name: v.profiles?.area || v.area || '',
                   user_id: v.user_id,
-                  sevak_name: v.profiles?.full_name || 'Vihar Sevak',
+                  sevak_name: v.profiles?.full_name || 'Name not set',
                   sevak_phone: v.profiles?.phone || '',
                   sevak_photo: null,
                   blood_group: v.profiles?.blood_group || '',
@@ -152,21 +153,25 @@ export const useAdminLiveStore = create((set, get) => {
                   status: ls?.status || v.safety_status || 'SAFE',
                   lat: ls?.lat ?? lastLoc?.latitude ?? fallbackLat,
                   lng: ls?.lng ?? lastLoc?.longitude ?? fallbackLng,
-                  speed: ls?.speed ?? lastLoc?.speed_kmh ?? 4.0,
-                  heading: ls?.heading ?? lastLoc?.heading ?? 45,
-                  accuracy: ls?.accuracy ?? 10,
-                  battery: ls?.battery ?? lastLoc?.battery_percentage ?? 92,
-                  network: ls?.network || '4G LTE',
+                  speed: ls?.speed ?? lastLoc?.speed_kmh ?? 0,
+                  heading: ls?.heading ?? lastLoc?.heading ?? 0,
+                  accuracy: ls?.accuracy ?? lastLoc?.accuracy_meters ?? null,
+                  battery: ls?.battery ?? lastLoc?.battery_percentage ?? null,
+                  network: ls?.network || lastLoc?.network_status || null,
                   route_progress_m: ls?.route_progress_m ?? 0,
-                  distance_remaining_m: ls?.distance_remaining_m ?? (Number(v.total_distance_km) * 1000 || 2400),
+                  distance_remaining_m: ls?.distance_remaining_m ?? (Number(v.total_distance_km) * 1000 || null),
                   eta_at: ls?.eta_at || null,
                   deviation_distance_m: ls?.deviation_distance_m ?? 0,
                   hold_active: ls?.hold_active ?? false,
-                  last_heartbeat_at: ls?.last_heartbeat_at || lastLoc?.recorded_at || v.started_at || new Date().toISOString(),
-                  updated_at: ls?.updated_at || new Date().toISOString(),
+                  last_heartbeat_at: ls?.last_heartbeat_at || lastLoc?.recorded_at || v.started_at || null,
+                  updated_at: ls?.updated_at || lastLoc?.recorded_at || v.started_at || null,
                   is_simulated: false,
                 };
               })
+            );
+            // A Vihar with no GPS and no saved start point cannot be placed on the map.
+            snapshotData = snapshotData.filter(
+              (row) => Number.isFinite(Number(row.lat)) && Number.isFinite(Number(row.lng)) && row.lat !== null
             );
           }
         }

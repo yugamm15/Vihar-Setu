@@ -65,7 +65,7 @@ export const AdminDashboardScreen = ({ navigation }) => {
           const activeHold = v.vihar_holds?.find((h) => h.status === 'ACTIVE');
           const live = Array.isArray(v.vihar_live_state) ? v.vihar_live_state[0] : v.vihar_live_state;
           const batteryStr = live?.battery != null ? `${live.battery}%` : '—';
-          const speedStr = activeHold ? '0.0 km/h (Hold)' : (live?.speed != null ? `${Number(live.speed).toFixed(1)} km/h` : '4.0 km/h');
+          const speedStr = activeHold ? '0.0 km/h (Hold)' : (live?.speed != null ? `${Number(live.speed).toFixed(1)} km/h` : '—');
           return {
             id: v.id,
             sangha: v.title || 'Pujya Sadhviji Maharaj Saheb',

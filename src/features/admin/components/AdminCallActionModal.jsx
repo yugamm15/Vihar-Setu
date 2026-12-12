@@ -30,7 +30,7 @@ export const AdminCallActionModal = ({
 
   if (!vihar) return null;
 
-  const sevakName = vihar.sevak_name || 'Vihar Sevak';
+  const sevakName = vihar.sevak_name || 'Sevika';
   const sevakPhone = vihar.sevak_phone || '';
   const emergencyPhone = vihar.emergency_contact_phone || '';
 

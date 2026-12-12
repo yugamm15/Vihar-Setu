@@ -15,6 +15,9 @@ Run each file's full contents, in this order:
 | `supabase/migrations/20260931_central_helpdesk_contact.sql` | Editable central helpdesk (super admin) name + number, with audit log. |
 | `supabase/migrations/20261001_vihar_invite_links.sql` | Join a group Vihar by shared link / code, with approval by a sevika of the Vihar. |
 | `supabase/migrations/20261002_vihar_same_place_guard.sql` | Refuses a Vihar whose start and destination are the same place (closer than 200 m). |
+| `supabase/migrations/20261003_vihar_history_and_announcements_fix.sql` | Super Admin announcements actually send notifications; Vihar history (start / finish / sevikas), Sub-Vihar status and late GPS points are recorded. |
+| `supabase/migrations/20261004_admin_live_detail_fix.sql` | Admin live screen shows the real sevika, phone, battery, network, distance and GPS track (only for admins allowed to see that Vihar); Help / SOS alerts reliably reach the area admin and every Super Admin. |
+| `supabase/migrations/20261005_accurate_sevika_locations.sql` | Every sevika's own live position for admins; the Vihar marker follows the lead sevika, never jumps back in time, and rough GPS fixes never replace good ones; GPS track without rough fixes. |
 
 ## 2. Real contact numbers (no dummy numbers in the app any more)
 

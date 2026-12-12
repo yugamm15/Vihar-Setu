@@ -56,7 +56,7 @@ export const AdminAlertsScreen = ({ navigation }) => {
                 ? ` at (${Number(em.latitude).toFixed(4)}, ${Number(em.longitude).toFixed(4)})`
                 : ''
             }${em.battery_percentage != null ? ` with ${em.battery_percentage}% battery` : ''}.`,
-          sevakName: em.profiles?.full_name || 'Vihar Sevak',
+          sevakName: em.profiles?.full_name || 'Sevika',
           phone: em.profiles?.phone || null,
           location: [em.profiles?.area, em.profiles?.city].filter(Boolean).join(', ') || 'Area not set',
           timestamp: new Date(em.triggered_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),

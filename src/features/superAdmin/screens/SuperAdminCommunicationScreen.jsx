@@ -88,7 +88,12 @@ export const SuperAdminCommunicationScreen = ({ navigation }) => {
   );
   const publish = (id) => confirmAction(t('super_admin.communication.publish_confirm'), async () => {
     const result = await superAdminCommunicationService.publish(id);
-    if (result.error) setError(result.error.message); else load();
+    if (result.error) { setError(result.error.message); return; }
+    const sent = Number(result.data) || 0;
+    Alert.alert('Announcement published', sent > 0
+      ? `Sent to ${sent} ${sent === 1 ? 'person' : 'people'}.`
+      : 'Published, but nobody matched the chosen audience.');
+    load();
   });
   const archive = (id) => confirmAction(t('super_admin.communication.archive_confirm'), async () => {
     const result = await superAdminCommunicationService.archive(id);

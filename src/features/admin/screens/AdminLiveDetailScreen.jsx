@@ -38,6 +38,33 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 const STALE_TIMEOUT_SECONDS = 180; // 3 minutes timeout per specification
 
+
+// Network as the phone reported it ("wifi", "cellular 4g", "none"); never invented.
+const formatNetwork = (value) => {
+  if (!value) return '—';
+  const v = String(value).trim().toLowerCase();
+  if (v === 'none' || v === 'offline' || v === 'unknown') return 'Offline';
+  if (v === 'online') return 'Online';
+  if (v.includes('wifi')) return 'Wi-Fi';
+  if (v.includes('5g')) return 'Mobile 5G';
+  if (v.includes('4g') || v.includes('lte')) return 'Mobile 4G';
+  if (v.includes('3g')) return 'Mobile 3G';
+  if (v.includes('2g')) return 'Mobile 2G';
+  if (v.includes('cell')) return 'Mobile data';
+  return String(value);
+};
+
+// "±8 m · 20s ago" for a sevika's last fix; red after 3 minutes without a new one.
+const FIX_OLD_MS = 3 * 60 * 1000;
+const isFixOld = (recordedAt, now) => !recordedAt || now - new Date(recordedAt).getTime() > FIX_OLD_MS;
+const describeFix = (m, now) => {
+  if (m.lat == null || !m.recorded_at) return 'No GPS yet';
+  const secs = Math.max(0, Math.round((now - new Date(m.recorded_at).getTime()) / 1000));
+  const age = secs < 60 ? `${secs}s ago` : secs < 3600 ? `${Math.floor(secs / 60)}m ago` : `${Math.floor(secs / 3600)}h ago`;
+  const acc = Number.isFinite(Number(m.accuracy)) && m.accuracy != null ? `±${Math.round(Number(m.accuracy))} m · ` : '';
+  return `${acc}${age}`;
+};
+
 export const AdminLiveDetailScreen = ({ route, navigation }) => {
   const { viharId, title: initialTitle } = route.params || {};
   const insets = useSafeAreaInsets();
@@ -48,6 +75,7 @@ export const AdminLiveDetailScreen = ({ route, navigation }) => {
   const [helpingDetails, setHelpingDetails] = useState(null);
   const [liveState, setLiveState] = useState(null);
   const [trackPoints, setTrackPoints] = useState([]);
+  const [members, setMembers] = useState([]); // every sevika with her own latest position
   const [plannedCoords, setPlannedCoords] = useState([]);
   const [lastKnownAddress, setLastKnownAddress] = useState('');
   const [callModalVisible, setCallModalVisible] = useState(false);
@@ -73,11 +101,13 @@ export const AdminLiveDetailScreen = ({ route, navigation }) => {
     if (!viharId) return;
 
     try {
-      const [detailRes, helpingRes, trackRes] = await Promise.all([
+      const [detailRes, helpingRes, trackRes, membersRes] = await Promise.all([
         adminLiveService.fetchViharDetail(viharId),
         adminLiveService.fetchHelpingDetails(viharId),
         adminLiveService.fetchTrack(viharId, null, 500),
+        adminLiveService.fetchMembers(viharId),
       ]);
+      setMembers(membersRes.data || []);
 
       if (detailRes.data) {
         setViharDetail(detailRes.data);
@@ -121,7 +151,11 @@ export const AdminLiveDetailScreen = ({ route, navigation }) => {
     if (!viharId) return;
     try {
       const sinceTime = lastTrackTimeRef.current;
-      const { data } = await adminLiveService.fetchTrack(viharId, sinceTime, 100);
+      const [{ data }, membersRes] = await Promise.all([
+        adminLiveService.fetchTrack(viharId, sinceTime, 100),
+        adminLiveService.fetchMembers(viharId),
+      ]);
+      if (membersRes.data && membersRes.data.length > 0) setMembers(membersRes.data);
       if (data && data.length > 0) {
         setTrackPoints((prev) => {
           const existingIds = new Set(prev.map((p) => p.id));
@@ -154,6 +188,28 @@ export const AdminLiveDetailScreen = ({ route, navigation }) => {
           if (payload.new) {
             setLiveState(payload.new);
           }
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'vihar_member_positions',
+          filter: `vihar_id=eq.${viharId}`,
+        },
+        (payload) => {
+          const row = payload.new;
+          if (!row?.user_id) return;
+          // Move that sevika's marker at once; names etc. come from the 10 s refresh.
+          setMembers((prev) =>
+            prev.map((m) =>
+              m.user_id === row.user_id
+                ? { ...m, lat: row.lat, lng: row.lng, accuracy: row.accuracy, speed: row.speed, heading: row.heading,
+                    battery: row.battery, network: row.network, recorded_at: row.recorded_at, last_seen_at: row.last_seen_at }
+                : m
+            )
+          );
         }
       )
       .subscribe();
@@ -210,28 +266,28 @@ export const AdminLiveDetailScreen = ({ route, navigation }) => {
   const leadSevak = useMemo(() => {
     if (helpingDetails) {
       return {
-        name: helpingDetails.full_name || 'Vihar Sevak',
+        name: helpingDetails.full_name || 'Name not set',
         phone: helpingDetails.phone || '',
         avatar: helpingDetails.avatar_url,
         bloodGroup: helpingDetails.blood_group || 'Not recorded',
         emergencyPhone: helpingDetails.emergency_contact_phone || '',
-        emergencyName: helpingDetails.emergency_contact_name || 'Emergency Contact',
-        emergencyRelation: helpingDetails.emergency_contact_relation || 'Family / Coordinator',
-        medicalNotes: helpingDetails.medical_notes || 'None',
-        role: helpingDetails.responsibility || 'Lead Sevak',
+        emergencyName: helpingDetails.emergency_contact_name || 'Not recorded',
+        emergencyRelation: helpingDetails.emergency_contact_relation || '',
+        medicalNotes: helpingDetails.medical_notes || 'None recorded',
+        role: helpingDetails.responsibility || 'Lead Sevika',
       };
     }
     const part = viharDetail?.participants?.find((p) => p.is_current_responsible) || viharDetail?.participants?.[0];
     return {
-      name: part?.full_name || 'Vihar Sevak',
+      name: part?.full_name || 'Name not set',
       phone: part?.phone || '',
       avatar: part?.avatar_url,
       bloodGroup: 'Not recorded',
       emergencyPhone: '',
-      emergencyName: 'Emergency Contact',
-      emergencyRelation: 'Family / Coordinator',
-      medicalNotes: 'None',
-      role: part?.role || 'Lead Sevak',
+      emergencyName: 'Not recorded',
+      emergencyRelation: '',
+      medicalNotes: 'None recorded',
+      role: part?.role === 'LEAD_SEVAK' ? 'Lead Sevika' : 'Sevika',
     };
   }, [helpingDetails, viharDetail]);
 
@@ -390,6 +446,7 @@ export const AdminLiveDetailScreen = ({ route, navigation }) => {
           plannedCoords={plannedCoords}
           trackCoords={trackPoints}
           liveState={liveState}
+          teamPositions={members.filter((m) => m.lat != null && m.lng != null && m.user_id !== liveState?.user_id)}
           sourceName={sourceName}
           destName={destName}
           currentHold={activeHold}
@@ -405,7 +462,7 @@ export const AdminLiveDetailScreen = ({ route, navigation }) => {
               <Text style={styles.metricValue}>
                 {liveState?.distance_remaining_m
                   ? formatDistance(Number(liveState.distance_remaining_m))
-                  : 'Calculated'}
+                  : '—'}
               </Text>
               <Text style={styles.metricSub}>Remaining corridor</Text>
             </View>
@@ -432,7 +489,7 @@ export const AdminLiveDetailScreen = ({ route, navigation }) => {
             <View style={[styles.metricCard, shadows.card]}>
               <Text style={styles.metricLabel}>GPS Accuracy</Text>
               <Text style={styles.metricValue}>
-                {liveState?.accuracy ? `±${Math.round(liveState.accuracy)}m` : '±12m'}
+                {liveState?.accuracy ? `±${Math.round(liveState.accuracy)}m` : '—'}
               </Text>
               <Text style={styles.metricSub}>GNSS Lock</Text>
             </View>
@@ -440,7 +497,7 @@ export const AdminLiveDetailScreen = ({ route, navigation }) => {
             <View style={[styles.metricCard, shadows.card]}>
               <Text style={styles.metricLabel}>Network</Text>
               <Text style={styles.metricValue}>
-                {liveState?.network || '4G LTE'}
+                {formatNetwork(liveState?.network)}
               </Text>
               <Text style={styles.metricSub}>Signal mode</Text>
             </View>
@@ -519,10 +576,28 @@ export const AdminLiveDetailScreen = ({ route, navigation }) => {
             <View style={styles.groupInfoItem}>
               <Text style={styles.groupInfoLabel}>Participants</Text>
               <Text style={styles.groupInfoValue}>
-                {`${participants.length > 0 ? participants.length : 1} Active Sevaks`}
+                {participants.length > 0 ? `${participants.length} ${participants.length === 1 ? 'Sevika' : 'Sevikas'}` : '—'}
               </Text>
             </View>
           </View>
+
+          {members.length > 0 ? (
+            <View style={styles.memberList}>
+              <Text style={styles.groupInfoLabel}>Sevika locations</Text>
+              {members.map((m) => (
+                <View key={m.user_id} style={styles.memberRow}>
+                  <View style={[styles.memberDot, { backgroundColor: m.user_id === liveState?.user_id ? colors.saffron : '#1E6FB8' }]} />
+                  <Text style={styles.memberName} numberOfLines={1}>
+                    {m.full_name || 'Name not set'}
+                    {m.is_responsible ? ' (Lead)' : ''}
+                  </Text>
+                  <Text style={[styles.memberMeta, isFixOld(m.recorded_at, nowTime) && { color: colors.statusEmergency }]}>
+                    {describeFix(m, nowTime)}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          ) : null}
         </View>
 
         {/* HELPING DETAILS CARD (EXPANDABLE EMERGENCY INFO) */}
@@ -552,7 +627,7 @@ export const AdminLiveDetailScreen = ({ route, navigation }) => {
 
               <View style={styles.detailRow}>
                 <Text style={styles.detailKey}>Emergency Contact:</Text>
-                <Text style={styles.detailVal}>{leadSevak.emergencyName} ({leadSevak.emergencyRelation})</Text>
+                <Text style={styles.detailVal}>{leadSevak.emergencyRelation ? `${leadSevak.emergencyName} (${leadSevak.emergencyRelation})` : leadSevak.emergencyName}</Text>
               </View>
 
               <View style={styles.detailRow}>
@@ -905,6 +980,34 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '800',
     color: colors.deepMaroon,
+  },
+  memberList: {
+    marginTop: 12,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(0,0,0,0.06)',
+  },
+  memberRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 6,
+  },
+  memberDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    marginRight: 8,
+  },
+  memberName: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.textPrimary,
+  },
+  memberMeta: {
+    fontSize: 12,
+    color: colors.textSecondary,
+    marginLeft: 8,
   },
   leadSevakRow: {
     flexDirection: 'row',

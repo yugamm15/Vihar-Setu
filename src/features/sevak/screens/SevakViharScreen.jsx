@@ -740,7 +740,7 @@ Invited sevikas will be told, and the wake-up alarm will be removed.`,
                     ]}
                   />
                   <Text style={styles.telemetryText}>
-                    {t('vihar.gps')} {telemetry.gpsStatus === GPS_STATUS.ACTIVE ? `${Math.round(telemetry.lastPosition?.accuracy || 5)}m` : telemetry.gpsStatus}
+                    {t('vihar.gps')} {telemetry.gpsStatus === GPS_STATUS.ACTIVE ? (Number.isFinite(telemetry.lastPosition?.accuracy) ? `±${Math.round(telemetry.lastPosition.accuracy)}m` : '—') : telemetry.gpsStatus}
                   </Text>
                 </View>
 

@@ -72,13 +72,13 @@ export const superAdminViharService = {
         supabase.from('vihar_participants').select('id, vihar_id, sub_vihar_id, user_id, role, is_current_responsible, joined_at, left_at, created_at, profiles:user_id(id, full_name, phone, area, status)').eq('vihar_id', viharId).order('created_at', { ascending: false }),
         supabase.from('vihar_handover').select('id, vihar_id, from_sub_vihar_id, to_sub_vihar_id, handed_over_by, handed_over_to, next_sevak_name, handover_location_name, handover_time, status, notes, created_at, from_profile:handed_over_by(full_name, phone), to_profile:handed_over_to(full_name, phone)').eq('vihar_id', viharId).order('handover_time', { ascending: false }),
         supabase.from('vihar_holds').select('id, vihar_id, sub_vihar_id, user_id, reason, location_name, hold_start, hold_end, duration_minutes, status, notes, created_at, profiles:user_id(full_name, phone)').eq('vihar_id', viharId).order('created_at', { ascending: false }),
-        supabase.from('vihar_locations').select('id, vihar_id, sub_vihar_id, user_id, latitude, longitude, accuracy_meters, recorded_at, synced_at').eq('vihar_id', viharId).order('recorded_at', { ascending: false }).limit(25),
+        supabase.from('vihar_locations').select('id, vihar_id, sub_vihar_id, user_id, latitude, longitude, accuracy_meters, recorded_at, synced_at', { count: 'exact' }).eq('vihar_id', viharId).order('recorded_at', { ascending: false }).limit(25),
         supabase.from('route_events').select('id, vihar_id, event_type, severity, message, latitude, longitude, metadata, acknowledged_by, created_at').eq('vihar_id', viharId).order('created_at', { ascending: false }).limit(25),
         supabase.from('audit_logs').select('id, actor_id, action, entity, entity_id, details, created_at').eq('entity_id', viharId).order('created_at', { ascending: false }).limit(50),
       ]);
       const failed = [subVihars, participants, handovers, holds, locations, routeEvents, audit].find((item) => item.error);
       if (failed) throw failed.error;
-      return { data: { vihar, subVihars: subVihars.data || [], participants: participants.data || [], handovers: handovers.data || [], holds: holds.data || [], locations: locations.data || [], routeEvents: routeEvents.data || [], audit: audit.data || [] }, error: null };
+      return { data: { vihar, subVihars: subVihars.data || [], participants: participants.data || [], handovers: handovers.data || [], holds: holds.data || [], locations: locations.data || [], locationCount: locations.count ?? (locations.data || []).length, routeEvents: routeEvents.data || [], audit: audit.data || [] }, error: null };
     } catch (error) {
       return { data: null, error };
     }

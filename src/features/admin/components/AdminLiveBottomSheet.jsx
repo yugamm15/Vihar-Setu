@@ -85,7 +85,7 @@ export const AdminLiveBottomSheet = ({
             <View style={{ flex: 1 }}>
               <View style={styles.sevakNameRow}>
                 <Text style={styles.selectedSevakName}>
-                  {selectedVihar.sevak_name || 'Vihar Sevak'}
+                  {selectedVihar.sevak_name || 'Name not set'}
                 </Text>
                 <StatusBadge status={selectedVihar.displayStatus || selectedVihar.status} />
               </View>
@@ -126,7 +126,7 @@ export const AdminLiveBottomSheet = ({
             <View style={styles.telItem}>
               <Text style={styles.telLabel}>SPEED</Text>
               <Text style={styles.telValue}>
-                {selectedVihar.speed != null ? `${Number(selectedVihar.speed).toFixed(1)} km/h` : '4.0 km/h'}
+                {selectedVihar.speed != null ? `${Number(selectedVihar.speed).toFixed(1)} km/h` : '—'}
               </Text>
             </View>
 
@@ -140,7 +140,7 @@ export const AdminLiveBottomSheet = ({
             <View style={styles.telItem}>
               <Text style={styles.telLabel}>DISTANCE LEFT</Text>
               <Text style={styles.telValue}>
-                {formatDistance(selectedVihar.distance_remaining_m || 3200)}
+                {Number(selectedVihar.distance_remaining_m) > 0 ? formatDistance(Number(selectedVihar.distance_remaining_m)) : '—'}
               </Text>
             </View>
           </View>
@@ -232,7 +232,7 @@ export const AdminLiveBottomSheet = ({
                   </View>
 
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.unitName}>{item.sevak_name || 'Vihar Sevak'}</Text>
+                    <Text style={styles.unitName}>{item.sevak_name || 'Name not set'}</Text>
                     <Text style={styles.unitSangha} numberOfLines={1}>
                       {item.title || 'Pujya Sadhviji Bhagwant Vihar'}
                     </Text>
@@ -256,10 +256,10 @@ export const AdminLiveBottomSheet = ({
                     ⚡ {item.battery != null ? `${item.battery}%` : '—'}
                   </Text>
                   <Text style={styles.metaBadge}>
-                    🏃 {item.speed != null ? `${Number(item.speed).toFixed(1)} km/h` : '4.0 km/h'}
+                    🏃 {item.speed != null ? `${Number(item.speed).toFixed(1)} km/h` : '—'}
                   </Text>
                   <Text style={styles.metaBadge}>
-                    📏 {formatDistance(item.distance_remaining_m || 3000)} left
+                    📏 {Number(item.distance_remaining_m) > 0 ? `${formatDistance(Number(item.distance_remaining_m))} left` : '—'}
                   </Text>
                   <Text style={styles.lastSeenBadge}>
                     {item.lastSeenText || 'Just now'}
